@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 128" width="560" height="128">
+  <svg x="0" y="4" width="120" height="120" viewBox="0 0 128 128">
+    <rect width="128" height="128" rx="32" fill="#0B6E5F"/>
+    <circle cx="22" cy="20" r="46" fill="#ffffff" opacity="0.06"/>
+    <rect x="20" y="37" width="13" height="22" rx="5" fill="#FF9EB1"/><rect x="31" y="37" width="8" height="22" fill="#DCE5E3"/>
+    <rect x="31" y="41" width="8" height="2" fill="#B7C4C1"/><rect x="31" y="53" width="8" height="2" fill="#B7C4C1"/>
+    <rect x="39" y="37" width="45" height="11" fill="#FFD45C"/><rect x="39" y="48" width="45" height="11" fill="#F2B42C"/>
+    <polygon points="84,37 102,48 84,59" fill="#F6DDB0"/><polygon points="96,44.3 102,48 96,51.7" fill="#22302D"/>
+    <rect x="95" y="69" width="13" height="22" rx="5" fill="#FF9EB1"/><rect x="89" y="69" width="8" height="22" fill="#DCE5E3"/>
+    <rect x="89" y="73" width="8" height="2" fill="#B7C4C1"/><rect x="89" y="85" width="8" height="2" fill="#B7C4C1"/>
+    <rect x="44" y="69" width="45" height="11" fill="#FF8A68"/><rect x="44" y="80" width="45" height="11" fill="#F0623F"/>
+    <polygon points="44,69 26,80 44,91" fill="#F6DDB0"/><polygon points="32,76.3 26,80 32,83.7" fill="#22302D"/>
+    <path d="M104 14 L106.2 20.8 L113 23 L106.2 25.2 L104 32 L101.8 25.2 L95 23 L101.8 20.8 Z" fill="#FFD45C"/>
+  </svg>
+  <text x="140" y="70" font-family="Be Vietnam Pro" font-weight="800" font-size="50" letter-spacing="-1.5" fill="#16302B">school<tspan fill="#0B6E5F">e</tspan><tspan fill="#F0623F">x</tspan><tspan fill="#0B6E5F">change</tspan></text>
+  <text x="143" y="104" font-family="Be Vietnam Pro" font-weight="600" font-size="19" letter-spacing="0.5" fill="#6B7C78">Đồ dùng cũ · Giá trị mới</text>
+</svg>
