@@ -6,7 +6,7 @@ Stack: **Python + Streamlit + SQLite**, dùng hoàn toàn miễn phí.
 school_exchange/
 ├── .streamlit/config.toml   # màu, bo góc, font Be Vietnam Pro, bật static
 ├── static/
-│   ├── fonts/               # font Be Vietnam Pro (đóng gói sẵn, không cần mạng)
+│   ├── fonts/               # font Be Vietnam Pro, Bricolage Grotesque, Pangolin (đóng gói sẵn)
 │   └── brand/               # logo: logo_icon.svg/png, logo_full.svg/png, favicon.png
 ├── db.py                    # CSDL: tài khoản, tin đăng, tin nhắn, gợi ý ghép cặp
 ├── app.py                   # giao diện web
@@ -46,7 +46,7 @@ school_exchange/
 ```bash
 streamlit run app.py
 ```
-Trình duyệt sẽ mở `http://localhost:8501`. Đăng nhập thử bằng `hs_an` / `123456`.
+Trình duyệt sẽ mở `http://localhost:8501`. Đăng nhập thử bằng mã số học sinh `HS2024001` / mật khẩu `123456`.
 Nếu muốn mở web trên điện thoại cùng mạng Wi-Fi, dùng địa chỉ **Network URL** in trong terminal.
 
 ## E. Hiểu code để tự sửa
@@ -81,3 +81,14 @@ Luồng hoạt động: `app.py` hiển thị giao diện. Khi người dùng b�
 - **Giai đoạn 1:** bản hiện tại, gồm 5 chức năng, đăng nhập, đăng tin kèm ảnh, tìm/lọc, gợi ý ghép cặp, nhắn tin và đánh dấu "đã xong".
 - **Giai đoạn 2:** chuyển sang Supabase, thêm trang admin duyệt/xóa tin vi phạm (đã có sẵn cột `is_admin`), bật **tin nổi bật** (cột `featured` đã có và tin nổi bật được xếp lên đầu), thêm đánh giá người dùng.
 - **Giai đoạn 3:** thêm cột `school` vào `users` và `posts` để lọc theo trường, thêm trang quản lý chương trình tặng sách cho nhà trường.
+
+## H. Lưu dữ liệu lâu dài với Supabase (miễn phí)
+- Trên máy (không có Secrets) → app dùng SQLite `school_exchange.db`, notebook dùng như cũ.
+- Trên Streamlit Cloud có Secret `DATABASE_URL` → app tự dùng PostgreSQL của Supabase, dữ liệu không mất khi web khởi động lại.
+- Lấy chuỗi kết nối: Supabase → nút **Connect** → **Session pooler** (cổng 5432).
+- Dán vào Streamlit Cloud → app → **Settings → Secrets**:
+  ```toml
+  DATABASE_URL = "postgresql://postgres.xxxx:MAT-KHAU@aws-...pooler.supabase.com:5432/postgres"
+  ```
+- Muốn chạy thử trên máy với Supabase: tạo file `.streamlit/secrets.toml` cùng nội dung trên (file này đã nằm trong `.gitignore`, không bị đẩy lên GitHub).
+- Gói miễn phí: 500 MB/project; project tạm dừng nếu 1 tuần không có hoạt động (vào Supabase bấm **Resume** để bật lại, dữ liệu vẫn còn).

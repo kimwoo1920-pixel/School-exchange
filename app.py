@@ -1,12 +1,14 @@
 """
-app.py — Giao diện web SCHOOL EXCHANGE (Streamlit)
-Phong cách: Vinted (trang chi tiết, hồ sơ người dùng) + Carousell (lưới thẻ ảnh, danh mục)
+app.py — Giao diện web SCHOOL EXCHANGE (Streamlit) · v4
+Phong cách: "Vở ô ly" tinh gọn — nền giấy kẻ ô, thẻ viền mảnh bóng mềm,
+nhãn băng keo washi, bút dạ quang. Font tiêu đề: Plus Jakarta Sans.
 Chạy:  streamlit run app.py
 """
 import base64
 import html
 import io
 import os
+import re
 from datetime import datetime
 
 import streamlit as st
@@ -20,26 +22,34 @@ st.set_page_config(page_title="School Exchange", page_icon=os.path.join(BASE, "s
 db.init_db()
 
 # ====================================================================== BẢNG MÀU & DANH MỤC
-PRIMARY, INK, MUTED, LINE, SURFACE, CORAL = "#0B6E5F", "#16302B", "#6B7C78", "#E6ECEA", "#F4F7F6", "#F0623F"
+INK, PAPER, PRIMARY, HL, CORAL, MUTED = "#16181D", "#FFFBF1", "#0B6E5F", "#FFE45C", "#FF6B4A", "#5E646E"
+HERO_BG = HERO_BG = HERO_BG = HERO_BG = "#FFE8A3"
+LINE, LINE2 = "#E9E3D5", "#DCD5C4"                      # viền mảnh màu be ấm
+SH_SM = "0 1px 2px rgba(22,24,29,.05)"                  # bóng nhỏ
+SH = "0 1px 2px rgba(22,24,29,.04), 0 8px 24px rgba(22,24,29,.06)"      # bóng thường
+SH_LG = "0 2px 6px rgba(22,24,29,.06), 0 18px 40px rgba(22,24,29,.10)"  # bóng khi rê chuột
+HEAD = '"Plus Jakarta Sans","Be Vietnam Pro",sans-serif'                # font chữ đậm / tiêu đề
+COOKIE = "se_token"
+REMEMBER_DAYS = 30
 
 CAT = {
-    "lost_found": dict(vi="Tìm đồ thất lạc", en="Lost & Found", color="#E5484D", soft="#FDECEC",
-                       icon="search", desc="Đăng tin mất đồ hoặc nhặt được đồ"),
-    "buy_sell":   dict(vi="Mua bán", en="Buy & Sell", color="#E8590C", soft="#FFF0E5",
-                       icon="tag", desc="Sách, máy tính, dụng cụ đã qua sử dụng"),
-    "exchange":   dict(vi="Trao đổi", en="Exchange", color="#8E4EC6", soft="#F4ECFB",
-                       icon="repeat", desc="Đổi món bạn có lấy món bạn cần"),
-    "rent":       dict(vi="Cho thuê", en="Rent", color="#0081F1", soft="#E6F3FF",
-                       icon="calendar", desc="Thuê ngắn ngày đồ dùng thực hành"),
-    "free":       dict(vi="Cho tặng", en="Free Giving", color="#2B9A66", soft="#E7F6EE",
-                       icon="gift", desc="Tặng lại đồ còn tốt cho khóa sau"),
+    "lost_found": dict(vi="Tìm đồ thất lạc", en="Lost & Found", color="#FF5D5D", soft="#FFE1DE",
+                       icon="search", desc="Mất đồ? Nhặt được đồ? Đăng ngay để trả về đúng chủ."),
+    "buy_sell":   dict(vi="Mua bán", en="Buy & Sell", color="#F08C00", soft="#FFECCC",
+                       icon="tag", desc="Sách, máy tính, dụng cụ đã qua sử dụng, giá học sinh."),
+    "exchange":   dict(vi="Trao đổi", en="Exchange", color="#8B4FD8", soft="#EEE2FF",
+                       icon="repeat", desc="Có món này, cần món kia? Đổi luôn, khỏi tốn tiền."),
+    "rent":       dict(vi="Cho thuê", en="Rent", color="#2F7BF5", soft="#DCEAFF",
+                       icon="calendar", desc="Thuê ngắn ngày đồ thực hành, dùng xong trả."),
+    "free":       dict(vi="Cho tặng", en="Free Giving", color="#16A37B", soft="#D3F4E7",
+                       icon="gift", desc="Tặng lại đồ còn tốt cho khóa sau. Lan tỏa yêu thương."),
 }
 ITEM_ICON = {"Sách giáo khoa": "book", "Sách tham khảo": "book_open", "Tài liệu / Đề thi": "file",
              "Máy tính cầm tay": "calc", "Dụng cụ học tập": "pencil", "Dụng cụ thực hành": "flask",
              "Đồng phục": "shirt", "Khác": "box"}
-AVATAR_COLORS = ["#0B6E5F", "#E8590C", "#8E4EC6", "#0081F1", "#2B9A66", "#C2255C", "#5F3DC4", "#B35A00"]
+AVATAR_COLORS = ["#0B6E5F", "#F08C00", "#8B4FD8", "#2F7BF5", "#16A37B", "#E03E7A", "#5F3DC4", "#B35A00"]
 
-# Bộ icon nét (Feather/Lucide, giấy phép MIT) — vẽ bằng SVG nên không cần tải gì từ mạng
+# Icon nét (Feather/Lucide, giấy phép MIT) — vẽ bằng SVG, không cần tải từ mạng
 ICONS = {
     "search": '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
     "tag": '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
@@ -48,9 +58,7 @@ ICONS = {
     "gift": '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
     "heart": '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
     "pin": '<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
-    "clock": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
     "shield": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-    "spark": '<path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/>',
     "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
     "book_open": '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
     "file": '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
@@ -60,6 +68,8 @@ ICONS = {
     "shirt": '<path d="M20.38 3.46L16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>',
     "box": '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
 }
+ARROW = ('<svg viewBox="0 0 120 60" width="110" height="55" fill="none" stroke="#16181D" stroke-width="2.5" '
+         'stroke-linecap="round"><path d="M6 10 C 40 50, 80 52, 110 34"/><path d="M98 28 L111 34 L101 45"/></svg>')
 
 
 def icon(name, size=16, color="currentColor", stroke=2, fill="none"):
@@ -74,143 +84,201 @@ def logo_b64():
         return base64.b64encode(f.read()).decode()
 
 
-def logo_html(size=40, tagline=False):
-    tag = '<div class="se-logo-tag">Đồ dùng cũ · Giá trị mới</div>' if tagline else ""
+def logo_html(size=40):
     return (f'<div class="se-logo"><img src="data:image/svg+xml;base64,{logo_b64()}" width="{size}" height="{size}"/>'
-            f'<div><div class="se-logo-word" style="font-size:{size * 0.5:.0f}px">school<b>e</b><i>x</i><b>change</b></div>{tag}</div></div>')
+            f'<div class="se-logo-word" style="font-size:{size * 0.55:.0f}px">school<b>e</b><i>x</i><b>change</b></div></div>')
 
 
 # ====================================================================== CSS
 CAT_CSS = "".join(
-    f'.st-key-nav-{k}-on button{{background:{v["color"]}!important;border-color:{v["color"]}!important;color:#fff!important}}'
-    f'.st-key-nav-{k}-off button::before,.st-key-nav-{k}-on button::before{{content:"";width:8px;height:8px;border-radius:50%;'
-    f'background:{v["color"]};margin-right:8px;display:inline-block}}'
-    f'.st-key-nav-{k}-on button::before{{background:#fff}}'
-    f'.st-key-tile-{k}{{background:{v["soft"]}}}.st-key-tile-{k} button{{color:{v["color"]}!important}}'
+    f'.st-key-nav-{k}-on button{{background:{v["color"]}!important;color:#fff!important;border-color:{v["color"]}!important}}'
+    f'.st-key-nav-{k}-off button::before{{content:"";width:8px;height:8px;border-radius:50%;background:{v["color"]};'
+    f'margin-right:8px;display:inline-block}}'
+    f'.st-key-tile-{k}{{background:{v["soft"]}}}'
     for k, v in CAT.items())
 
 st.markdown(f"""<style>
 [data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],header[data-testid="stHeader"],#MainMenu,footer{{display:none!important}}
-.block-container,[data-testid="stMainBlockContainer"]{{padding-top:1rem!important;padding-bottom:6rem!important;max-width:1240px}}
-h1,h2,h3{{letter-spacing:-.02em;color:{INK}}}
+/* ---------- nền giấy vở ô ly ---------- */
+.stApp{{background-color:{PAPER};background-image:linear-gradient(rgba(47,123,245,.06) 1px,transparent 1px),
+  linear-gradient(90deg,rgba(47,123,245,.06) 1px,transparent 1px);background-size:28px 28px}}
+.stApp::before{{content:"";position:fixed;left:64px;top:0;bottom:0;width:1.5px;background:rgba(255,93,93,.28);z-index:0;pointer-events:none}}
+.block-container,[data-testid="stMainBlockContainer"]{{padding-top:1.1rem!important;padding-bottom:6rem!important;max-width:1240px}}
+h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:{INK}}}
+.se-hand{{font-family:"Pangolin",cursive}}
+.hl{{background:linear-gradient(transparent 55%,{HL} 55%,{HL} 92%,transparent 92%);padding:0 .08em}}
+/* ---------- nút ---------- */
+.stButton button,.stFormSubmitButton button,[data-testid="stPopover"] > div > button{{border:1px solid {LINE2}!important;
+  box-shadow:{SH_SM};font-weight:600;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}}
+.stButton button:hover,.stFormSubmitButton button:hover,[data-testid="stPopover"] > div > button:hover{{transform:translateY(-1px);
+  box-shadow:{SH};border-color:#C9C1AD!important}}
+.stButton button[kind="primary"],.stFormSubmitButton button[kind="primary"],[data-testid="stPopover"] > div > button[kind="primary"]{{border-color:{PRIMARY}!important}}
+.stButton button[kind="tertiary"]{{border:0!important;box-shadow:none!important;padding-left:0}}
+[data-testid="stTextInput"] input,[data-testid="stTextArea"] textarea{{background:#fff}}
 /* ---------- logo ---------- */
-.se-logo{{display:flex;align-items:center;gap:10px}}
-.se-logo img{{border-radius:22%}}
-.se-logo-word{{font-weight:800;letter-spacing:-.04em;color:{INK};line-height:1}}
+.se-logo{{display:flex;align-items:center;gap:10px;height:100%}}
+.se-logo img{{border-radius:24%;box-shadow:0 2px 6px rgba(11,110,95,.25);display:block}}
+.se-logo-word{{font-family:{HEAD};font-weight:800;letter-spacing:-.025em;color:{INK};line-height:1}}
 .se-logo-word b{{color:{PRIMARY};font-weight:800}} .se-logo-word i{{color:{CORAL};font-style:normal}}
-.se-logo-tag{{font-size:12px;color:{MUTED};font-weight:600;margin-top:4px}}
 /* ---------- header ---------- */
-.st-key-hdr{{border-bottom:1px solid {LINE};padding-bottom:12px;margin-bottom:4px}}
-.st-key-hdr [data-testid="stTextInput"] input{{border-radius:999px;background:{SURFACE};padding-left:18px;height:44px}}
-.st-key-hdr .stButton button{{height:44px;border-radius:999px;font-weight:600;white-space:nowrap}}
+.st-key-hdr{{background:#fff;border:1px solid {LINE};border-radius:18px;box-shadow:{SH};padding:10px 16px;margin-bottom:6px}}
+.st-key-hdr [data-testid="stHorizontalBlock"]{{align-items:center!important}}
+.st-key-hdr [data-testid="stColumn"] > div{{justify-content:center}}
+.st-key-hdr [data-testid="stMarkdownContainer"],.st-key-hdr [data-testid="stMarkdown"]{{margin:0!important}}
+.st-key-hdr [data-testid="stElementContainer"]:has(.se-logo){{display:flex;align-items:center;min-height:44px}}
+.st-key-hdr [data-testid="stTextInput"] input{{border-radius:999px;background:{PAPER};height:44px;padding-left:18px}}
+.st-key-hdr [data-testid="stTextInput"] > div > div{{border-radius:999px}}
+.st-key-hdr .stButton button{{height:44px;border-radius:999px;white-space:nowrap}}
 /* ---------- thanh danh mục ---------- */
-.st-key-catnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;overflow-x:auto;gap:8px;scrollbar-width:none}}
+.st-key-catnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;overflow-x:auto;gap:8px;scrollbar-width:none;padding:4px 2px 8px}}
 .st-key-catnav [data-testid="stColumn"]{{flex:0 0 auto!important;width:auto!important;min-width:0!important}}
-.st-key-catnav .stButton button{{border-radius:999px;font-weight:600;padding:6px 16px;min-height:38px;background:#fff;white-space:nowrap}}
+.st-key-catnav .stButton button{{border-radius:999px;padding:6px 16px;min-height:38px;background:#fff;white-space:nowrap;box-shadow:none}}
 .st-key-nav-all-on button{{background:{INK}!important;color:#fff!important;border-color:{INK}!important}}
 {CAT_CSS}
-/* ---------- thẻ tin (kiểu Carousell) ---------- */
-[class*="st-key-card-"]{{border:1px solid {LINE};border-radius:14px;overflow:hidden;background:#fff;gap:0!important;
-  transition:box-shadow .18s ease,transform .18s ease;height:100%}}
-[class*="st-key-card-"]:hover{{box-shadow:0 10px 28px rgba(22,48,43,.10);transform:translateY(-2px)}}
-[class*="st-key-card-"] .stButton button{{border:0;border-top:1px solid {LINE};border-radius:0;width:100%;font-weight:600;
-  color:{PRIMARY};background:#fff;min-height:40px}}
-[class*="st-key-card-"] .stButton button:hover{{background:{SURFACE}}}
+/* ---------- thẻ tin ---------- */
+[class*="st-key-card-"]{{background:#fff;border:1px solid {LINE};border-radius:16px;box-shadow:{SH};overflow:hidden;
+  gap:0!important;transition:transform .18s ease,box-shadow .18s ease;height:100%}}
+[class*="st-key-card-"]:hover{{transform:translateY(-4px);box-shadow:{SH_LG}}}
+[class*="st-key-card-"] .stButton button{{border:0!important;border-top:1px solid {LINE}!important;border-radius:0;box-shadow:none!important;
+  width:100%;background:#fff;color:{PRIMARY};min-height:42px;transform:none!important}}
+[class*="st-key-card-"] .stButton button:hover{{background:#FFF8DB}}
 [class*="st-key-card-"] [data-testid="stElementContainer"]{{margin:0}}
 .se-img{{position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;overflow:hidden}}
+.se-img.ph{{background-image:radial-gradient(rgba(22,24,29,.10) 1.1px,transparent 1.3px);background-size:14px 14px}}
 .se-img img{{width:100%;height:100%;object-fit:cover}}
-.se-badge{{position:absolute;top:10px;left:10px;color:#fff;font-size:11px;font-weight:700;letter-spacing:.04em;
-  padding:4px 9px;border-radius:6px}}
-.se-match{{position:absolute;top:10px;right:10px;background:#FFD45C;color:{INK};font-size:11px;font-weight:700;padding:4px 8px;border-radius:6px}}
-.se-fav{{position:absolute;bottom:10px;right:10px;background:rgba(255,255,255,.95);color:{INK};font-size:12px;font-weight:600;
-  padding:4px 9px;border-radius:999px;display:flex;gap:4px;align-items:center}}
+.se-tape{{position:absolute;top:14px;left:-6px;transform:rotate(-4deg);color:#fff;font-family:"Pangolin",cursive;font-size:15px;
+  padding:3px 14px 2px 18px;box-shadow:0 2px 6px rgba(22,24,29,.18);opacity:.96}}
+.se-match{{position:absolute;top:10px;right:10px;transform:rotate(4deg);background:{HL};color:{INK};font-family:"Pangolin",cursive;
+  font-size:14px;padding:3px 10px;border-radius:999px;box-shadow:0 2px 6px rgba(22,24,29,.15)}}
+.se-fav{{position:absolute;bottom:10px;right:10px;background:#fff;color:{INK};font-size:12.5px;font-weight:700;
+  padding:3px 9px;border-radius:999px;display:flex;gap:4px;align-items:center;box-shadow:0 1px 4px rgba(22,24,29,.15)}}
+.se-done{{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(255,251,241,.7)}}
+.se-done span{{font-family:{HEAD};font-weight:800;font-size:20px;color:{CORAL};border:2.5px solid {CORAL};
+  padding:4px 14px;border-radius:10px;transform:rotate(-12deg)}}
 .se-body{{padding:12px 14px 16px}}
-.se-price{{font-weight:800;font-size:17px;color:{INK};letter-spacing:-.01em}}
-.se-price small{{font-weight:600;color:{MUTED};font-size:13px}}
-.se-free{{color:#2B9A66}}
-.se-title{{font-size:14px;color:{INK};margin-top:3px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;
-  -webkit-box-orient:vertical;overflow:hidden;min-height:2.8em}}
+.se-price{{font-family:{HEAD};font-weight:800;font-size:20px;color:{INK};letter-spacing:-.02em}}
+.se-price small{{font-family:"Be Vietnam Pro";font-weight:600;color:{MUTED};font-size:13px}}
+.se-free{{color:#16A37B}}
+.se-title{{font-size:14.5px;color:{INK};margin-top:2px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;
+  -webkit-box-orient:vertical;overflow:hidden;min-height:2.8em;font-weight:500}}
 .se-meta{{font-size:12.5px;color:{MUTED};margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
-.se-loc{{font-weight:700;color:{INK};font-size:14px;display:flex;gap:6px;align-items:flex-start}}
-.se-swap{{font-size:13.5px;color:{INK};display:flex;gap:8px;align-items:center;line-height:1.35}}
-.se-swap span{{font-size:10.5px;font-weight:800;letter-spacing:.05em;padding:2px 6px;border-radius:5px;background:#F4ECFB;color:#8E4EC6;flex-shrink:0}}
-.se-swap.want span{{background:#8E4EC6;color:#fff}}
+.se-loc{{font-weight:700;color:{INK};font-size:14.5px;display:flex;gap:6px;align-items:flex-start}}
+.se-swap{{font-size:14px;color:{INK};display:flex;gap:8px;align-items:center;line-height:1.35;font-weight:500}}
+.se-swap span{{font-size:10.5px;font-weight:800;letter-spacing:.05em;padding:2px 6px;border-radius:5px;
+  background:#EEE2FF;color:#6A35B8;flex-shrink:0}}
+.se-swap.want span{{background:#8B4FD8;color:#fff}}
 .se-swap div{{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 .se-seller{{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:{MUTED}}}
 .se-seller .se-time{{margin-left:auto;white-space:nowrap}}
-.se-av{{border-radius:50%;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}}
+.se-av{{border-radius:50%;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;box-shadow:0 0 0 2px #fff}}
+/* ---------- tiêu đề mục ---------- */
+.se-sec{{display:flex;align-items:baseline;gap:12px;margin:30px 0 14px;flex-wrap:wrap}}
+.se-sec-t{{font-family:{HEAD};font-weight:800;font-size:1.55rem;color:{INK};letter-spacing:-.015em;line-height:1.15}}
+.se-sec span.se-hand{{color:{MUTED};font-size:17px}}
 /* ---------- hero trang chủ ---------- */
-.se-hero{{border-radius:20px;padding:34px 36px;background:linear-gradient(115deg,{PRIMARY} 0%,#0F8A73 60%,#14A385 100%);
-  color:#fff;position:relative;overflow:hidden;margin:8px 0 6px}}
-.se-hero h1{{color:#fff;font-size:2.1rem;line-height:1.15;margin:0 0 10px;max-width:620px;font-weight:800}}
-.se-hero p{{opacity:.92;margin:0 0 22px;max-width:560px;font-size:15.5px}}
+.se-hero{{position:relative;border-radius:24px;box-shadow:{SH};background:{HERO_BG};
+  padding:38px 40px 34px;margin:10px 0 8px;overflow:hidden}}
+.se-hero h1{{font-size:2.8rem;line-height:1.08;margin:0 0 14px;max-width:640px;font-weight:800}}
+.se-hero h1 .ul{{background:linear-gradient(transparent 62%,rgba(255,255,255,.9) 62%,rgba(255,255,255,.9) 92%,transparent 92%)}}
+.se-hero p{{font-size:16.5px;max-width:540px;margin:0 0 24px;color:#3A3D44}}
 .se-hero-stats{{display:flex;gap:12px;flex-wrap:wrap}}
-.se-stat{{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:10px 16px;min-width:150px}}
-.se-stat b{{display:block;font-size:24px;font-weight:800;letter-spacing:-.02em}}
-.se-stat span{{font-size:12.5px;opacity:.9}}
-.se-hero-art{{position:absolute;right:-10px;bottom:-24px;width:250px;opacity:.95;transform:rotate(-8deg)}}
-/* ---------- ô chức năng ---------- */
-[class*="st-key-tile-"]{{border-radius:16px;padding:16px 16px 6px;gap:6px!important;height:100%}}
-[class*="st-key-tile-"] .stButton button{{background:transparent;border:0;padding:0;font-weight:700;min-height:0;justify-content:flex-start}}
-.se-tile-ic{{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:#fff}}
-.se-tile-name{{font-weight:800;color:{INK};font-size:15.5px;margin-top:10px}}
-.se-tile-en{{font-size:12px;color:{MUTED};font-weight:600}}
-.se-tile-desc{{font-size:13px;color:{MUTED};margin-top:6px;line-height:1.4;min-height:2.8em;padding-bottom:14px}}
-.se-sec{{display:flex;align-items:baseline;gap:10px;margin:26px 0 12px}}
-.se-sec-t{{margin:0;font-size:1.3rem;font-weight:800;color:{INK};letter-spacing:-.02em}}
-.se-sec span{{color:{MUTED};font-size:14px}}
+.se-stat{{background:rgba(255,255,255,.92);border-radius:14px;padding:10px 18px;box-shadow:{SH_SM};min-width:132px}}
+.se-stat b{{display:block;font-family:{HEAD};font-size:26px;font-weight:800;line-height:1.1}}
+.se-stat span{{font-size:12.5px;color:{MUTED}}}
+.se-hero-art{{position:absolute;right:60px;top:34px;width:215px;height:215px;transform:rotate(7deg);filter:drop-shadow(0 16px 28px rgba(11,110,95,.28))}}
+.se-hero-note{{position:absolute;right:250px;bottom:38px;font-family:"Pangolin",cursive;font-size:20px;transform:rotate(-4deg);color:{INK};text-align:center}}
+/* ---------- giấy nhớ chức năng ---------- */
+[class*="st-key-tile-"]{{border:1px solid rgba(22,24,29,.06);border-radius:16px;box-shadow:{SH_SM};padding:16px 16px 8px;gap:6px!important;height:100%;
+  transition:transform .18s ease,box-shadow .18s ease}}
+[class*="st-key-tile-"]:hover{{transform:translateY(-3px);box-shadow:{SH}}}
+[class*="st-key-tile-"] .stButton button{{background:#fff;min-height:34px;padding:2px 14px;border-radius:999px;font-size:14px;border-color:transparent!important}}
+.se-tile-ic{{width:46px;height:46px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:#fff;box-shadow:{SH_SM}}}
+.se-tile-name{{font-family:{HEAD};font-weight:800;color:{INK};font-size:18px;margin-top:12px;letter-spacing:-.02em}}
+.se-tile-en{{font-size:12.5px;color:{MUTED};font-weight:600}}
+.se-tile-desc{{font-size:13px;color:#3A3D44;margin-top:6px;line-height:1.45;min-height:4.4em;padding-bottom:16px}}
 /* ---------- băng tiêu đề danh mục ---------- */
-.se-band{{border-radius:18px;padding:22px 26px;display:flex;align-items:center;gap:18px;margin:6px 0 10px}}
-.se-band-ic{{width:56px;height:56px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:#fff}}
-.se-band h2{{margin:0;font-size:1.6rem;font-weight:800}} .se-band p{{margin:2px 0 0;color:{MUTED}}}
-/* ---------- trang chi tiết (kiểu Vinted) ---------- */
-.se-photo{{border-radius:16px;overflow:hidden;background:{SURFACE};aspect-ratio:4/3;max-height:520px;display:flex;align-items:center;justify-content:center}}
+.se-band{{border:1px solid rgba(22,24,29,.06);border-radius:20px;box-shadow:{SH_SM};padding:22px 26px;display:flex;align-items:center;gap:18px;margin:8px 0 14px}}
+.se-band-ic{{width:60px;height:60px;border-radius:16px;display:flex;align-items:center;justify-content:center;background:#fff;box-shadow:{SH_SM}}}
+.se-band h2{{margin:0;font-size:1.9rem;font-weight:800;line-height:1.1}} .se-band p{{margin:4px 0 0;color:#3A3D44}}
+/* ---------- trang chi tiết ---------- */
+.se-photo{{border:1px solid {LINE};border-radius:18px;box-shadow:{SH};overflow:hidden;aspect-ratio:4/3;max-height:540px;
+  display:flex;align-items:center;justify-content:center;position:relative}}
 .se-photo img{{width:100%;height:100%;object-fit:contain;background:#fff}}
-.st-key-buybox{{border:1px solid {LINE};border-radius:16px;padding:20px 22px;position:sticky;top:16px}}
-.se-bigprice{{font-size:28px;font-weight:800;letter-spacing:-.02em;color:{INK}}}
+.st-key-buybox,.st-key-sellerbox,.st-key-profilebox{{background:#fff;border:1px solid {LINE};border-radius:18px;box-shadow:{SH};padding:20px 22px}}
+.st-key-sellerbox{{margin-top:14px}}
+.se-bigprice{{font-family:{HEAD};font-size:32px;font-weight:800;letter-spacing:-.03em;color:{INK}}}
+.se-chip{{display:inline-block;color:#fff;font-family:"Pangolin",cursive;font-size:15px;padding:2px 12px;border-radius:8px;transform:rotate(-2deg)}}
 .se-attr{{display:grid;grid-template-columns:120px 1fr;row-gap:9px;font-size:14px;margin:14px 0 4px;padding-top:14px;border-top:1px solid {LINE}}}
 .se-attr span{{color:{MUTED}}} .se-attr b{{font-weight:600;color:{INK}}}
-.st-key-sellerbox{{border:1px solid {LINE};border-radius:16px;padding:16px 18px;margin-top:12px}}
 .se-sellerrow{{display:flex;align-items:center;gap:12px}}
-.se-sellerrow b{{font-size:15px;color:{INK}}} .se-sellerrow small{{display:block;color:{MUTED};font-size:12.5px}}
-.se-safe{{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;color:{MUTED};background:{SURFACE};border-radius:12px;padding:10px 12px;margin-top:12px}}
+.se-sellerrow b{{font-size:15.5px;color:{INK}}} .se-sellerrow small{{display:block;color:{MUTED};font-size:12.5px}}
+.se-safe{{display:flex;gap:10px;align-items:flex-start;font-size:12.5px;color:#3A3D44;background:#F5F1E6;border-radius:12px;padding:10px 12px;margin-top:12px}}
 .se-desc{{font-size:15px;line-height:1.65;color:{INK};white-space:pre-wrap}}
 /* ---------- hồ sơ ---------- */
-.se-profile{{display:flex;align-items:center;gap:20px;padding:10px 0 18px}}
-.se-profile h2{{margin:0;font-weight:800}} .se-profile p{{margin:2px 0 0;color:{MUTED}}}
-.se-pstats{{display:flex;gap:26px;margin-top:10px}} .se-pstats b{{font-size:18px;color:{INK}}} .se-pstats span{{color:{MUTED};font-size:13px;margin-left:4px}}
-/* ---------- form đăng tin ---------- */
-[data-testid="stFileUploaderDropzone"]{{border:2px dashed #BFD3CE!important;background:{SURFACE}!important;border-radius:14px!important;padding:22px!important}}
-.se-empty{{text-align:center;padding:48px 16px;color:{MUTED};border:1px dashed {LINE};border-radius:16px}}
-.se-empty b{{display:block;color:{INK};font-size:16px;margin-bottom:4px}}
-/* ---------- thanh điều hướng dưới (chỉ hiện trên điện thoại) ---------- */
+.se-profile{{display:flex;align-items:center;gap:20px}}
+.se-profile h2{{margin:0;font-weight:800;font-size:1.9rem}} .se-profile p{{margin:2px 0 0;color:{MUTED}}}
+.se-pstats{{display:flex;gap:26px;margin-top:10px}} .se-pstats b{{font-family:{HEAD};font-size:21px;color:{INK}}} .se-pstats span{{color:{MUTED};font-size:13px;margin-left:4px}}
+/* ---------- form & trống ---------- */
+[data-testid="stFileUploaderDropzone"]{{border:1.5px dashed {LINE2}!important;background:{PAPER}!important;border-radius:14px!important;padding:22px!important}}
+.st-key-newbox,.st-key-inboxbox{{background:#fff;border:1px solid {LINE};border-radius:20px;box-shadow:{SH};padding:22px 26px}}
+.se-empty{{text-align:center;padding:44px 16px;color:{MUTED};border:1.5px dashed {LINE2};border-radius:16px;background:#fff}}
+.se-empty b{{display:block;color:{INK};font-family:{HEAD};font-size:19px;margin-bottom:4px}}
+/* ---------- trang chào / đăng nhập ---------- */
+.se-land h1{{font-size:3.3rem;line-height:1.05;margin:18px 0 16px;font-weight:800}}
+.se-land p.lead{{font-size:17px;color:#3A3D44;max-width:520px;margin:0 0 22px}}
+.se-collage{{position:relative;height:300px;margin-top:6px}}
+.se-note{{position:absolute;width:210px;background:#fff;border:1px solid {LINE};border-radius:14px;box-shadow:{SH_LG};padding:12px 14px}}
+.se-note .t{{font-family:"Pangolin",cursive;font-size:14px;color:#fff;padding:1px 10px;display:inline-block;transform:rotate(-3deg);margin-bottom:6px;border-radius:4px}}
+.se-note b{{display:block;font-size:14.5px;line-height:1.35}} .se-note .p{{font-family:{HEAD};font-weight:800;font-size:20px;margin-top:4px}}
+.se-note small{{color:{MUTED};font-size:12px}}
+.se-scrawl{{position:absolute;font-family:"Pangolin",cursive;font-size:21px;color:{INK}}}
+.se-catrow{{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}}
+.se-catrow span{{border:1px solid {LINE2};border-radius:999px;padding:4px 12px;font-size:13.5px;font-weight:600;background:#fff}}
+.st-key-authbox{{background:#fff;border:1px solid {LINE};border-radius:22px;box-shadow:{SH_LG};padding:24px 26px 12px;margin-top:22px}}
+.st-key-authbox [data-baseweb="tab-list"]{{gap:6px}}
+.se-auth-h{{font-family:{HEAD};font-weight:800;font-size:25px;letter-spacing:-.015em;margin:14px 0 2px}}
+.se-auth-sub{{color:{MUTED};font-size:14px;margin-bottom:6px}}
+/* ---------- thanh điều hướng dưới (điện thoại) ---------- */
 .st-key-mnav{{display:none}}
+.se-mobile-only{{display:none}}
+.st-key-authbox [data-testid="stElementContainer"]:has(.se-mobile-only){{display:none}}
+.st-key-cookiejar{{display:none}}
 @media (max-width:640px){{
+  .stApp::before{{display:none}}
   .block-container,[data-testid="stMainBlockContainer"]{{padding-left:12px!important;padding-right:12px!important}}
   .st-key-hdr-actions{{display:none!important}}
-  .se-hero{{padding:24px 20px}} .se-hero h1{{font-size:1.5rem}} .se-hero-art{{display:none}} .se-stat{{min-width:0;flex:1}}
-  [class*="st-key-grid-"] [data-testid="stHorizontalBlock"]{{flex-wrap:wrap!important;gap:10px!important}}
-  [class*="st-key-grid-"] [data-testid="stColumn"]{{flex:1 1 calc(50% - 6px)!important;min-width:calc(50% - 6px)!important;width:calc(50% - 6px)!important}}
-  [class*="st-key-tiles"] [data-testid="stHorizontalBlock"]{{flex-wrap:wrap!important;gap:10px!important}}
-  [class*="st-key-tiles"] [data-testid="stColumn"]{{flex:1 1 calc(50% - 6px)!important;min-width:calc(50% - 6px)!important}}
-  .se-body{{padding:10px 10px 14px}} .se-price{{font-size:15px}} .se-seller .se-time{{display:none}}
-  .se-sec span{{display:none}} .se-stat{{padding:8px 10px}} .se-stat b{{font-size:20px}} .se-stat span{{font-size:11.5px;line-height:1.3;display:block}}
+  .se-hero{{padding:24px 20px}} .se-hero h1{{font-size:1.9rem}} .se-hero-art,.se-hero-note{{display:none}}
+  .se-stat{{flex:1;min-width:0;padding:8px 10px}} .se-stat b{{font-size:21px}} .se-stat span{{font-size:11.5px;display:block;line-height:1.3}}
+  .se-land h1{{font-size:2.2rem}} .se-collage{{display:none}} .se-mobile-only{{display:block}} .se-desktop-only{{display:none}}
+  .st-key-authbox [data-testid="stElementContainer"]:has(.se-mobile-only){{display:block}}
+  .st-key-landwrap [data-testid="stHorizontalBlock"]{{flex-direction:column-reverse!important}}
+  .st-key-authbox{{margin-top:0}}
+  [class*="st-key-grid-"] [data-testid="stHorizontalBlock"],[class*="st-key-tiles"] [data-testid="stHorizontalBlock"]{{flex-wrap:wrap!important;gap:12px!important}}
+  [class*="st-key-grid-"] [data-testid="stColumn"],[class*="st-key-tiles"] [data-testid="stColumn"]{{flex:1 1 calc(50% - 6px)!important;min-width:calc(50% - 6px)!important;width:calc(50% - 6px)!important}}
+  .se-body{{padding:10px 10px 14px}} .se-price{{font-size:17px}} .se-seller .se-time{{display:none}} .se-tape{{font-size:13px}}
+  .se-sec span.se-hand{{display:none}} .se-sec-t{{font-size:1.3rem}}
   .st-key-mnav{{display:block;position:fixed;left:0;right:0;bottom:0;z-index:1000;background:#fff;border-top:1px solid {LINE};
-    padding:6px 8px calc(6px + env(safe-area-inset-bottom))}}
+    box-shadow:0 -4px 16px rgba(22,24,29,.06);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}}
   .st-key-mnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:4px!important}}
   .st-key-mnav [data-testid="stColumn"]{{flex:1 1 0!important;min-width:0!important;width:auto!important}}
-  .st-key-mnav .stButton button{{border:0;background:transparent;padding:4px 0;min-height:50px;width:100%}}
-  .st-key-mnav .stButton button > div{{flex-direction:column!important;gap:2px!important}}
+  .st-key-mnav .stButton button{{border:0!important;box-shadow:none!important;background:transparent;padding:4px 0;min-height:50px;width:100%}}
   .st-key-mnav .stButton button p{{font-size:11px!important;white-space:nowrap}}
-  .st-key-mnav-post button{{background:{PRIMARY}!important;color:#fff!important;border-radius:14px!important}}
+  .st-key-mnav-post button{{background:{HL}!important;border-radius:14px!important}}
 }}
 </style>""", unsafe_allow_html=True)
 
-# ====================================================================== TRẠNG THÁI & TIỆN ÍCH
+# ====================================================================== TRẠNG THÁI & ĐĂNG NHẬP
 ss = st.session_state
-for k, v in {"user": None, "page": "home", "post_id": None, "chat": None, "cat": None,
-             "profile_id": None, "q": ""}.items():
+for k, v in {"user": None, "token": None, "page": "home", "post_id": None, "chat": None, "cat": None,
+             "profile_id": None, "q": "", "logged_out": False, "cookie_js": None}.items():
     ss.setdefault(k, v)
+
+# Tự đăng nhập lại nếu trình duyệt còn cookie "ghi nhớ đăng nhập"
+if ss.user is None and not ss.logged_out:
+    tok = st.context.cookies.get(COOKIE)
+    u = db.user_from_session(tok)
+    if u:
+        ss.user, ss.token = u, tok
 
 
 def go(page, **kw):
@@ -220,12 +288,53 @@ def go(page, **kw):
     st.rerun()
 
 
+def sign_in(user, remember=True):
+    ss.user, ss.logged_out = user, False
+    if remember:
+        ss.token = db.create_session(user["id"])
+        ss.cookie_js = f"document.cookie='{COOKIE}={ss.token}; path=/; max-age={REMEMBER_DAYS * 86400}; SameSite=Lax';"
+    go("home", cat=None)
+
+
+def sign_out():
+    if ss.token:
+        db.delete_session(ss.token)
+    ss.user, ss.token, ss.logged_out = None, None, True
+    ss.cookie_js = f"document.cookie='{COOKIE}=; path=/; max-age=0; SameSite=Lax';"
+    st.rerun()
+
+
+def flush_cookie():
+    """Ghi/xóa cookie trên trình duyệt (chạy một đoạn JS nhỏ, ẩn)."""
+    if ss.cookie_js:
+        with st.container(key="cookiejar"):
+            st.iframe(f"<script>{ss.cookie_js}</script>", height=1)
+        ss.cookie_js = None
+
+
+# ====================================================================== TIỆN ÍCH
 def esc(x):
     return html.escape(str(x or ""))
 
 
 def money(v):
     return f"{int(v):,}".replace(",", ".") + "đ"
+
+
+def parse_price(text):
+    """'150000', '150.000', '150k', '1tr2', '1,5tr' → số đồng. Trả về None nếu không hiểu."""
+    t = (text or "").strip().lower().replace(" ", "").replace("đ", "").replace("vnd", "")
+    if not t:
+        return None
+    m = re.fullmatch(r"(\d+)(?:[.,](\d+))?(k|tr|triệu|trieu)(\d*)", t)
+    if m:
+        whole, frac, unit, tail = m.groups()
+        if unit == "k":
+            return int(float(f"{whole}.{frac or 0}") * 1000)
+        frac = frac or tail or "0"
+        return int(float(f"{whole}.{frac}") * 1_000_000)
+    t = t.replace(".", "").replace(",", "")
+    return int(t) if t.isdigit() else None
 
 
 def ago(ts):
@@ -246,16 +355,14 @@ def ago(ts):
 
 
 def avatar(name, size=28):
-    name = name or "?"
+    name = (name or "?").strip() or "?"
     color = AVATAR_COLORS[sum(map(ord, name)) % len(AVATAR_COLORS)]
-    letter = esc(name.strip().split()[-1][0].upper()) if name.strip() else "?"
     return (f'<span class="se-av" style="width:{size}px;height:{size}px;background:{color};'
-            f'font-size:{size * 0.42:.0f}px">{letter}</span>')
+            f'font-size:{size * 0.42:.0f}px">{esc(name.split()[-1][0].upper())}</span>')
 
 
 @st.cache_data(show_spinner=False, max_entries=600)
 def thumb(img_bytes, size=480):
-    """Thu nhỏ ảnh cho thẻ tin (nhanh hơn khi hiển thị lưới)."""
     im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
     im.thumbnail((size, size))
     buf = io.BytesIO()
@@ -274,14 +381,14 @@ def compress_image(file):
 def badge(p):
     c, s = p["category"], p["subtype"]
     if c == "lost_found":
-        return ("MẤT ĐỒ", "#E5484D") if s == "lost" else ("NHẶT ĐƯỢC", "#2B9A66")
+        return ("Mất đồ!", "#FF5D5D") if s == "lost" else ("Nhặt được", "#16A37B")
     if c == "buy_sell":
-        return ("CẦN MUA", "#E8590C") if s == "buy" else None
+        return ("Cần mua", "#F08C00") if s == "buy" else ("Bán", "#F08C00")
     if c == "exchange":
-        return ("TRAO ĐỔI", "#8E4EC6")
+        return ("Trao đổi", "#8B4FD8")
     if c == "rent":
-        return ("CHO THUÊ", "#0081F1") if s == "offer" else ("CẦN THUÊ", "#0081F1")
-    return ("MIỄN PHÍ", "#2B9A66") if s == "offer" else ("CẦN XIN", "#2B9A66")
+        return ("Cho thuê", "#2F7BF5") if s == "offer" else ("Cần thuê", "#2F7BF5")
+    return ("Miễn phí", "#16A37B") if s == "offer" else ("Cần xin", "#16A37B")
 
 
 def price_html(p, big=False):
@@ -301,34 +408,36 @@ def photo_html(p, detail=False):
     if p["image"]:
         data = base64.b64encode(p["image"]).decode() if detail else thumb(p["image"])
         return f'<img src="data:image/jpeg;base64,{data}"/>'
-    meta = CAT[p["category"]]
-    return icon(ITEM_ICON.get(p["item_type"], "box"), 96 if detail else 64, meta["color"], 1.4)
+    return icon(ITEM_ICON.get(p["item_type"], "box"), 96 if detail else 66, INK, 1.5)
 
 
 def my_matches():
-    """Các tin của người khác khớp với tin của tôi → gắn nhãn 'Khớp với bạn'."""
-    if not ss.user:
-        return set()
     ids = set()
     for mine in db.list_posts(user_id=ss.user["id"]):
         ids |= {m["id"] for m in db.suggest_matches(mine, limit=10)}
     return ids
 
 
+def section(title, note=""):
+    n = f'<span class="se-hand">{note}</span>' if note else ""
+    st.markdown(f'<div class="se-sec"><div class="se-sec-t">{title}</div>{n}</div>', unsafe_allow_html=True)
+
+
 # ====================================================================== THẺ TIN & LƯỚI
 def card(p, prefix, favs, matches, actions=False):
     meta = CAT[p["category"]]
     b = badge(p)
-    badge_html = f'<span class="se-badge" style="background:{b[1]}">{b[0]}</span>' if b else ""
-    match_html = '<span class="se-match">✦ Khớp với bạn</span>' if p["id"] in matches else ""
-    fav_html = f'<span class="se-fav">{icon("heart", 13, CORAL, 2.4, CORAL)} {favs[p["id"]]}</span>' if favs.get(p["id"]) else ""
+    tape = f'<span class="se-tape" style="background:{b[1]}">{b[0]}</span>'
+    match = '<span class="se-match">khớp với bạn!</span>' if p["id"] in matches else ""
+    fav = f'<span class="se-fav">{icon("heart", 13, CORAL, 2.4, CORAL)} {favs[p["id"]]}</span>' if favs.get(p["id"]) else ""
+    done = '<div class="se-done"><span>ĐÃ XONG</span></div>' if p["status"] == "closed" else ""
 
     if p["category"] == "lost_found":
-        head = (f'<div class="se-loc">{icon("pin", 15, meta["color"])}<span>{esc(p["location"]) or "Chưa rõ địa điểm"}</span></div>'
+        head = (f'<div class="se-loc">{icon("pin", 16, meta["color"], 2.4)}<span>{esc(p["location"]) or "Chưa rõ địa điểm"}</span></div>'
                 f'<div class="se-title">{esc(p["title"])}</div>')
     elif p["category"] == "exchange":
         head = (f'<div class="se-swap"><span>CÓ</span><div>{esc(p["title"])}</div></div>'
-                f'<div class="se-swap want" style="margin-top:6px"><span>CẦN</span><div>{esc(p["want_item"])}</div></div>')
+                f'<div class="se-swap want" style="margin-top:7px"><span>CẦN</span><div>{esc(p["want_item"])}</div></div>')
     else:
         head = price_html(p) + f'<div class="se-title">{esc(p["title"])}</div>'
 
@@ -337,43 +446,109 @@ def card(p, prefix, favs, matches, actions=False):
     seller = (f'<div class="se-seller">{avatar(p["full_name"], 22)}<span>{esc(p["full_name"].split()[-1])}'
               f'{" · " + esc(p["class_name"]) if p["class_name"] else ""}</span>'
               f'<span class="se-time">{ago(p["created_at"])}</span></div>')
-    dim = ' style="opacity:.55"' if p["status"] == "closed" else ""
+    ph = "" if p["image"] else " ph"
 
     with st.container(key=f"card-{prefix}{p['id']}"):
-        st.markdown(f'<div{dim}><div class="se-img" style="background:{meta["soft"]}">{photo_html(p)}{badge_html}'
-                    f'{match_html}{fav_html}</div><div class="se-body">{head}'
-                    f'<div class="se-meta">{esc(" · ".join(bits))}</div>{seller}</div></div>',
+        st.markdown(f'<div class="se-img{ph}" style="background-color:{meta["soft"]}">{photo_html(p)}{tape}{match}{fav}{done}</div>'
+                    f'<div class="se-body">{head}<div class="se-meta">{esc(" · ".join(bits))}</div>{seller}</div>',
                     unsafe_allow_html=True)
         if actions:
             c1, c2, c3 = st.columns(3, gap=None)
-            if c1.button("Xem", key=f"{prefix}v{p['id']}"):
+            if c1.button("Xem", key=f"{prefix}v{p['id']}", width="stretch"):
                 go("detail", post_id=p["id"])
             if p["status"] == "open":
-                if c2.button("Đã xong", key=f"{prefix}c{p['id']}"):
+                if c2.button("Đã xong", key=f"{prefix}c{p['id']}", width="stretch"):
                     db.set_post_status(p["id"], ss.user["id"], "closed"); st.rerun()
-            elif c2.button("Mở lại", key=f"{prefix}o{p['id']}"):
+            elif c2.button("Mở lại", key=f"{prefix}o{p['id']}", width="stretch"):
                 db.set_post_status(p["id"], ss.user["id"], "open"); st.rerun()
-            if c3.button("Xóa", key=f"{prefix}d{p['id']}"):
+            if c3.button("Xóa", key=f"{prefix}d{p['id']}", width="stretch"):
                 db.delete_post(p["id"], ss.user["id"]); st.rerun()
-        elif st.button("Xem chi tiết", key=f"{prefix}v{p['id']}"):
+        elif st.button("Xem chi tiết →", key=f"{prefix}v{p['id']}", width="stretch"):
             go("detail", post_id=p["id"])
 
 
 def grid(posts, prefix, cols=4, actions=False, empty="Chưa có tin nào phù hợp."):
     if not posts:
-        st.markdown(f'<div class="se-empty"><b>Chưa có gì ở đây</b>{empty}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="se-empty"><b>Trống trơn!</b>{empty}</div>', unsafe_allow_html=True)
         return
     favs, matches = db.favorite_counts(), my_matches()
     with st.container(key=f"grid-{prefix}"):
         for i in range(0, len(posts), cols):
-            row = st.columns(cols, gap="small")
+            row = st.columns(cols, gap="medium")
             for col, p in zip(row, posts[i:i + cols]):
                 with col:
                     card(p, prefix, favs, matches, actions)
 
 
-def section(title, sub=""):
-    st.markdown(f'<div class="se-sec"><div class="se-sec-t">{title}</div><span>{sub}</span></div>', unsafe_allow_html=True)
+# ====================================================================== TRANG CHÀO + ĐĂNG NHẬP / ĐĂNG KÝ
+def page_landing():
+    s = db.impact_stats()
+    left, right = st.container(key="landwrap").columns([1.35, 1], gap="large")
+    with left:
+        st.markdown(f'<div class="se-desktop-only">{logo_html(46)}</div>', unsafe_allow_html=True)
+        st.markdown(f"""<div class="se-land">
+<h1>Đồ cũ của bạn,<br/><span class="hl">kho báu</span> của<br/>bạn cùng trường.</h1>
+<p class="lead">Mua bán, trao đổi, cho thuê, cho tặng và tìm lại đồ thất lạc. Chỉ dành cho học sinh trong trường, giao dịch tận tay, an toàn.</p>
+<div class="se-hero-stats">
+<div class="se-stat"><b>{s['open']}</b><span>tin đang chờ bạn</span></div>
+<div class="se-stat"><b>{s['done']}</b><span>món đã trao tay</span></div>
+<div class="se-stat"><b>{s['users']}</b><span>học sinh tham gia</span></div>
+</div>
+<div class="se-collage">
+<div class="se-note" style="left:0;top:34px;transform:rotate(-5deg)"><span class="t" style="background:#F08C00">Bán</span>
+<b>Casio fx-580VN X, còn 95%</b><div class="p">150.000đ</div><small>Lớp 11A2 · 5 phút trước</small></div>
+<div class="se-note" style="left:200px;top:8px;transform:rotate(3deg);z-index:2"><span class="t" style="background:#8B4FD8">Trao đổi</span>
+<b>Địa lí 11 ⇄ Lịch sử 11</b><small>Lớp 11A1 · khớp với bạn!</small></div>
+<div class="se-note" style="left:400px;top:60px;transform:rotate(-2deg)"><span class="t" style="background:#FF5D5D">Mất đồ!</span>
+<b>Bình nước xanh, quên ở phòng 203</b><small>Nhà A · 1 giờ trước</small></div>
+<div class="se-scrawl" style="left:60px;top:205px;transform:rotate(-3deg)">trao tay ngay trong trường ✌</div>
+<div style="position:absolute;left:300px;top:190px;transform:rotate(8deg)">{ARROW}</div>
+</div>
+<div class="se-catrow">{''.join(f'<span>{v["vi"]}</span>' for v in CAT.values())}</div>
+</div>""", unsafe_allow_html=True)
+
+    with right, st.container(key="authbox"):
+        st.markdown(f'<div class="se-mobile-only">{logo_html(38)}<div class="se-hand" style="margin:6px 0 4px;color:{MUTED}">'
+                    f'chợ đồ học tập của trường mình ✏️</div></div>', unsafe_allow_html=True)
+        t1, t2 = st.tabs(["Đăng nhập", "Tạo tài khoản"])
+        with t1:
+            st.markdown('<div class="se-auth-h">Chào bạn quay lại 👋</div>'
+                        '<div class="se-auth-sub">Đăng nhập bằng mã số học sinh của bạn.</div>', unsafe_allow_html=True)
+            with st.form("login", border=False):
+                u = st.text_input("Mã số học sinh", placeholder="VD: HS2024001")
+                pw = st.text_input("Mật khẩu", type="password")
+                remember = st.checkbox("Ghi nhớ đăng nhập trên máy này", value=True)
+                if st.form_submit_button("Đăng nhập", type="primary", width="stretch"):
+                    user = db.login(u, pw)
+                    if user:
+                        sign_in(user, remember)
+                    st.error("Sai mã số học sinh hoặc mật khẩu.")
+        with t2:
+            st.markdown('<div class="se-auth-h">Tham gia cùng trường</div>'
+                        '<div class="se-auth-sub">Mất chưa đến 1 phút. Mã số học sinh sẽ là tên đăng nhập của bạn.</div>',
+                        unsafe_allow_html=True)
+            with st.form("register", border=False):
+                full_name = st.text_input("Họ và tên *")
+                c1, c2 = st.columns(2)
+                student_id = c1.text_input("Mã số học sinh *", placeholder="VD: HS2024001")
+                class_name = c2.text_input("Lớp *", placeholder="VD: 10A1")
+                phone = st.text_input("SĐT / Zalo", placeholder="Để bạn cùng trường liên hệ (không bắt buộc)")
+                c3, c4 = st.columns(2)
+                pw = c3.text_input("Mật khẩu *", type="password", placeholder="≥ 6 ký tự")
+                pw2 = c4.text_input("Nhập lại mật khẩu *", type="password")
+                agree = st.checkbox("Tôi cam kết đăng tin trung thực và giao dịch trong khuôn viên trường.")
+                if st.form_submit_button("Tạo tài khoản", type="primary", width="stretch"):
+                    if not full_name.strip() or not class_name.strip():
+                        st.error("Vui lòng nhập đầy đủ họ tên và lớp.")
+                    elif pw != pw2:
+                        st.error("Hai lần nhập mật khẩu không khớp.")
+                    elif not agree:
+                        st.error("Bạn cần đồng ý cam kết trước khi tạo tài khoản.")
+                    else:
+                        ok, res = db.create_user("", pw, full_name, class_name, phone, student_id)
+                        if ok:
+                            sign_in(db.get_user(res), True)
+                        st.error(res)
 
 
 # ====================================================================== HEADER + THANH DANH MỤC
@@ -383,25 +558,20 @@ def on_search():
 
 
 def header():
-    unread = db.unread_count(ss.user["id"]) if ss.user else 0
+    unread = db.unread_count(ss.user["id"])
     with st.container(key="hdr"):
-        c1, c2, c3 = st.columns([2.2, 4.6, 3.4], vertical_alignment="center")
-        with c1:
-            st.markdown(logo_html(40), unsafe_allow_html=True)
+        c1, c2, c3 = st.columns([2.3, 4.4, 3.5], vertical_alignment="center")
+        c1.markdown(logo_html(40), unsafe_allow_html=True)
         c2.text_input("Tìm kiếm", key="q", on_change=on_search, label_visibility="collapsed",
-                      placeholder="🔍  Tìm sách, máy tính Casio, dụng cụ thực hành...")
+                      placeholder="🔍  Tìm sách, Casio, áo đồng phục, đồ thực hành...")
         with c3, st.container(key="hdr-actions"):
-            a1, a2, a3 = st.columns([1.1, 1, 1.15] if ss.user else [0.2, 1.5, 1.15], gap="small")
-            if ss.user:
-                if a1.button(f"Tin nhắn{f' ({unread})' if unread else ''}", icon=":material/chat_bubble:", width="stretch"):
-                    go("inbox")
-                if a2.button(ss.user["full_name"].split()[-1], icon=":material/person:", width="stretch"):
-                    go("profile", profile_id=ss.user["id"])
-            else:
-                if a2.button("Đăng nhập", icon=":material/login:", width="stretch"):
-                    go("auth")
+            a1, a2, a3 = st.columns([1.15, 1, 1.15], gap="small")
+            if a1.button(f"Tin nhắn{f' ({unread})' if unread else ''}", icon=":material/chat_bubble:", width="stretch"):
+                go("inbox")
+            if a2.button(ss.user["full_name"].split()[-1], icon=":material/person:", width="stretch"):
+                go("profile", profile_id=ss.user["id"])
             if a3.button("Đăng tin", type="primary", icon=":material/add:", width="stretch"):
-                go("new" if ss.user else "auth")
+                go("new")
 
     with st.container(key="catnav"):
         cols = st.columns(6, gap=None)
@@ -414,45 +584,47 @@ def header():
 
 
 def mobile_nav():
-    unread = db.unread_count(ss.user["id"]) if ss.user else 0
+    unread = db.unread_count(ss.user["id"])
     with st.container(key="mnav"):
         c = st.columns(4, gap=None)
         if c[0].button("Trang chủ", icon=":material/home:", key="mnav-home"):
             go("home", cat=None)
         if c[1].button("Đăng tin", icon=":material/add_circle:", key="mnav-post"):
-            go("new" if ss.user else "auth")
+            go("new")
         if c[2].button(f"Tin nhắn{f' {unread}' if unread else ''}", icon=":material/chat_bubble:", key="mnav-chat"):
-            go("inbox" if ss.user else "auth")
+            go("inbox")
         if c[3].button("Tôi", icon=":material/person:", key="mnav-me"):
-            go("profile", profile_id=ss.user["id"]) if ss.user else go("auth")
+            go("profile", profile_id=ss.user["id"])
 
 
 # ====================================================================== TRANG CHỦ
 def page_home():
     s = db.impact_stats()
+    first = esc(ss.user["full_name"].split()[-1])
     st.markdown(f"""<div class="se-hero">
 <img class="se-hero-art" src="data:image/svg+xml;base64,{logo_b64()}"/>
-<h1>Đồ học tập cũ, trao tay bạn cùng trường.</h1>
-<p>Mua bán, trao đổi, cho thuê, cho tặng và tìm lại đồ thất lạc. Tất cả trong một nơi, dành riêng cho học sinh.</p>
+<div class="se-hero-note">đưa – nhận<br/>trong 1 giờ ra chơi!</div>
+<h1>Chào {first}! Hôm nay<br/><span class="ul">trao tay</span> món gì nào?</h1>
+<p>Đồ học tập cũ vẫn còn giá trị. Bán lại, đổi lấy món cần, cho thuê hoặc tặng khóa sau, ngay trong trường.</p>
 <div class="se-hero-stats">
-<div class="se-stat"><b>{s['done']}</b><span>món đồ đã được trao tay</span></div>
+<div class="se-stat"><b>{s['done']}</b><span>món đồ đã trao tay</span></div>
 <div class="se-stat"><b>{s['open']}</b><span>tin đang chờ bạn</span></div>
 <div class="se-stat"><b>{s['users']}</b><span>học sinh tham gia</span></div>
 </div></div>""", unsafe_allow_html=True)
 
-    section("Bạn cần gì hôm nay?", "5 cách để đồ dùng tiếp tục có ích")
+    section("Bạn cần gì hôm nay?", "chọn một tờ giấy nhớ ↓")
     counts = db.count_by_category()
     with st.container(key="tiles"):
-        cols = st.columns(5, gap="small")
+        cols = st.columns(5, gap="medium")
         for col, (k, v) in zip(cols, CAT.items()):
             with col, st.container(key=f"tile-{k}"):
-                st.markdown(f'<div class="se-tile-ic">{icon(v["icon"], 22, v["color"])}</div>'
+                st.markdown(f'<div class="se-tile-ic">{icon(v["icon"], 24, INK, 2.2)}</div>'
                             f'<div class="se-tile-name">{v["vi"]}</div><div class="se-tile-en">{v["en"]} · {counts.get(k, 0)} tin</div>'
                             f'<div class="se-tile-desc">{v["desc"]}</div>', unsafe_allow_html=True)
                 if st.button("Khám phá →", key=f"tilebtn-{k}"):
                     go("cat", cat=k)
 
-    section("Tin mới đăng", "cập nhật liên tục")
+    section("Mới lên kệ", "vừa đăng xong, nhanh tay kẻo hết!")
     grid(db.list_posts()[:8], "new_")
 
     free = db.list_posts(category="free", subtype="offer")[:4]
@@ -465,8 +637,8 @@ def page_home():
 def page_category():
     k = ss.cat or "buy_sell"
     v = CAT[k]
-    st.markdown(f'<div class="se-band" style="background:{v["soft"]}"><div class="se-band-ic">{icon(v["icon"], 28, v["color"])}</div>'
-                f'<div><h2>{v["vi"]} <span style="color:{v["color"]};font-weight:700;font-size:1rem">{v["en"]}</span></h2>'
+    st.markdown(f'<div class="se-band" style="background:{v["soft"]}"><div class="se-band-ic">{icon(v["icon"], 30, INK, 2.2)}</div>'
+                f'<div><h2>{v["vi"]} <span class="se-hand" style="font-size:1.1rem;color:{MUTED};font-weight:400">{v["en"]}</span></h2>'
                 f'<p>{v["desc"]}</p></div></div>', unsafe_allow_html=True)
 
     subs = db.SUBTYPES[k]
@@ -474,21 +646,9 @@ def page_category():
     sub = f1.pills("Loại tin", list(subs.keys()), format_func=lambda x: subs[x], key=f"f_sub_{k}")
     grade = f2.pills("Khối lớp", [g for g in db.GRADES if g != "Không áp dụng"], key=f"f_grade_{k}")
     item = f3.selectbox("Loại đồ", ["Tất cả"] + db.ITEM_TYPES, key=f"f_item_{k}")
-    sort, max_price = "Mới nhất", None
-    if k in ("buy_sell", "rent"):
-        g1, g2 = st.columns([1.3, 2.7])
-        sort = g1.pills("Sắp xếp", ["Mới nhất", "Giá thấp", "Giá cao"], default="Mới nhất", key=f"f_sort_{k}") or "Mới nhất"
-        max_price = g2.select_slider("Giá tối đa", [0, 20000, 50000, 100000, 200000, 500000, 1000000],
-                                     value=0, format_func=lambda x: "Không giới hạn" if x == 0 else money(x),
-                                     key=f"f_price_{k}")
 
-    posts = db.list_posts(category=k, subtype=sub, grade=grade,
-                          item_type=None if item == "Tất cả" else item, max_price=max_price or None)
-    if sort == "Giá thấp":
-        posts.sort(key=lambda p: (p["price"] == 0, p["price"]))
-    elif sort == "Giá cao":
-        posts.sort(key=lambda p: -p["price"])
-    section(f"{len(posts)} tin")
+    posts = db.list_posts(category=k, subtype=sub, grade=grade, item_type=None if item == "Tất cả" else item)
+    section(f"{len(posts)} tin", "mới nhất ở trên cùng")
     grid(posts, f"cat_{k}_")
 
 
@@ -497,7 +657,7 @@ def page_search():
     grid(db.list_posts(keyword=ss.q), "s_", empty="Thử từ khóa ngắn hơn, ví dụ “casio” hoặc “toán 10”.")
 
 
-# ====================================================================== CHI TIẾT TIN (kiểu Vinted)
+# ====================================================================== CHI TIẾT TIN
 def page_detail():
     p = db.get_post(ss.post_id)
     if not p:
@@ -509,36 +669,30 @@ def page_detail():
 
     left, right = st.columns([1.45, 1], gap="large")
     with left:
-        st.markdown(f'<div class="se-photo" style="background:{v["soft"]}">{photo_html(p, detail=True)}</div>',
-                    unsafe_allow_html=True)
+        ph = "" if p["image"] else " se-img ph"
+        done = '<div class="se-done"><span>ĐÃ XONG</span></div>' if p["status"] == "closed" else ""
+        st.markdown(f'<div class="se-photo{ph}" style="background-color:{v["soft"]}">'
+                    f'{photo_html(p, detail=True)}{done}</div>', unsafe_allow_html=True)
 
     with right:
         with st.container(key="buybox"):
             b = badge(p)
-            tag = (f'<span style="background:{b[1]};color:#fff;font-size:11px;font-weight:700;padding:4px 9px;'
-                   f'border-radius:6px;letter-spacing:.04em">{b[0]}</span>') if b else ""
-            closed = ('<span style="background:#E6ECEA;color:#46534F;font-size:11px;font-weight:700;padding:4px 9px;'
-                      'border-radius:6px;margin-left:6px">ĐÃ XONG</span>') if p["status"] == "closed" else ""
             title = (f'{esc(p["title"])} <span style="color:{v["color"]}">⇄</span> {esc(p["want_item"])}'
                      if p["category"] == "exchange" else esc(p["title"]))
             rows = {"Chức năng": f'{v["vi"]} ({v["en"]})', "Loại đồ": p["item_type"],
                     "Khối lớp": p["grade"] if p["grade"] != "Không áp dụng" else "",
                     "Tình trạng": p["condition"] if p["category"] != "lost_found" else "",
-                    "Có": p["title"] if p["category"] == "exchange" else "",
-                    "Muốn đổi lấy": p["want_item"],
+                    "Có": p["title"] if p["category"] == "exchange" else "", "Muốn đổi lấy": p["want_item"],
                     "Địa điểm": p["location"], "Đăng": ago(p["created_at"])}
             attrs = "".join(f"<span>{k}</span><b>{esc(x)}</b>" for k, x in rows.items() if x)
-            st.markdown(f'<div>{tag}{closed}</div><h2 style="margin:10px 0 6px;font-size:1.45rem;font-weight:800;line-height:1.3">{title}</h2>'
+            st.markdown(f'<span class="se-chip" style="background:{b[1]}">{b[0]}</span>'
+                        f'<h2 style="margin:12px 0 4px;font-size:1.7rem;font-weight:800;line-height:1.15">{title}</h2>'
                         f'{price_html(p, big=True)}<div class="se-attr">{attrs}</div>'
-                        f'<div style="font-weight:700;margin:16px 0 4px">Mô tả</div>'
+                        f'<div style="font-weight:800;margin:16px 0 4px">Mô tả</div>'
                         f'<div class="se-desc">{esc(p["description"]) or "Người đăng chưa thêm mô tả."}</div>',
                         unsafe_allow_html=True)
 
-            mine = ss.user and ss.user["id"] == p["user_id"]
-            if not ss.user:
-                if st.button("Đăng nhập để nhắn tin", type="primary", width="stretch"):
-                    go("auth")
-            elif mine:
+            if ss.user["id"] == p["user_id"]:
                 c1, c2 = st.columns(2)
                 if p["status"] == "open":
                     if c1.button("Đã xong", icon=":material/check_circle:", width="stretch"):
@@ -561,7 +715,7 @@ def page_detail():
 
         with st.container(key="sellerbox"):
             s = db.user_stats(p["user_id"])
-            phone = f' · ☎ {esc(p["phone"])}' if ss.user and p["phone"] and not (ss.user["id"] == p["user_id"]) else ""
+            phone = f' · ☎ {esc(p["phone"])}' if p["phone"] and ss.user["id"] != p["user_id"] else ""
             st.markdown(f'<div class="se-sellerrow">{avatar(p["full_name"], 46)}<div><b>{esc(p["full_name"])}</b>'
                         f'<small>{("Lớp " + esc(p["class_name"]) + " · ") if p["class_name"] else ""}{s["done"]} giao dịch đã xong{phone}</small></div></div>',
                         unsafe_allow_html=True)
@@ -572,7 +726,7 @@ def page_detail():
 
     matches = db.suggest_matches(p, limit=4)
     if matches:
-        section("✦ Có thể phù hợp", "hệ thống tự ghép cặp theo nội dung tin")
+        section("Có thể phù hợp", "hệ thống tự ghép cặp cho bạn ✦")
         grid(matches, "m_")
     others = [x for x in db.list_posts(user_id=p["user_id"]) if x["id"] != p["id"]][:4]
     if others:
@@ -585,16 +739,18 @@ def page_profile():
     u = db.get_user(ss.profile_id) if ss.profile_id else None
     if not u:
         go("home")
-    me = ss.user and ss.user["id"] == u["id"]
+    me = ss.user["id"] == u["id"]
     s = db.user_stats(u["id"])
     joined = u["created_at"][:7].split("-")
-    st.markdown(f'<div class="se-profile">{avatar(u["full_name"], 84)}<div><h2>{esc(u["full_name"])}</h2>'
-                f'<p>{("Lớp " + esc(u["class_name"]) + " · ") if u["class_name"] else ""}Tham gia {joined[1]}/{joined[0]}</p>'
-                f'<div class="se-pstats"><div><b>{s["open"]}</b><span>tin đang đăng</span></div>'
-                f'<div><b>{s["done"]}</b><span>giao dịch đã xong</span></div></div></div></div>', unsafe_allow_html=True)
-    if me and st.button("Đăng xuất", icon=":material/logout:"):
-        ss.user = None
-        go("home")
+    sid = f' · MSHS {esc(u["student_id"])}' if me and u.get("student_id") else ""
+    with st.container(key="profilebox"):
+        c1, c2 = st.columns([5, 1.2], vertical_alignment="center")
+        c1.markdown(f'<div class="se-profile">{avatar(u["full_name"], 84)}<div><h2>{esc(u["full_name"])}</h2>'
+                    f'<p>{("Lớp " + esc(u["class_name"]) + " · ") if u["class_name"] else ""}Tham gia {joined[1]}/{joined[0]}{sid}</p>'
+                    f'<div class="se-pstats"><div><b>{s["open"]}</b><span>tin đang đăng</span></div>'
+                    f'<div><b>{s["done"]}</b><span>giao dịch đã xong</span></div></div></div></div>', unsafe_allow_html=True)
+        if me and c2.button("Đăng xuất", icon=":material/logout:", width="stretch"):
+            sign_out()
 
     tabs = ["Đang đăng", "Đã xong"] + (["Đã lưu ♡"] if me else [])
     t = st.tabs(tabs)
@@ -611,18 +767,17 @@ def page_profile():
 
 # ====================================================================== ĐĂNG TIN
 def page_new():
-    _, mid, _ = st.columns([1, 2.2, 1])
-    with mid:
-        st.markdown('<h2 style="font-weight:800;margin-bottom:4px">Đăng tin mới</h2>'
-                    f'<p style="color:{MUTED};margin-top:0">Chọn chức năng, thêm ảnh và mô tả. Chỉ mất 1 phút.</p>',
+    _, mid, _ = st.columns([1, 2.4, 1])
+    with mid, st.container(key="newbox"):
+        st.markdown('<h2 style="font-weight:800;margin:0 0 2px;font-size:2rem">Đăng tin <span class="hl">mới</span></h2>'
+                    '<div class="se-hand" style="color:#5E646E;font-size:17px;margin-bottom:10px">chỉ mất 1 phút thôi!</div>',
                     unsafe_allow_html=True)
-        keys = list(CAT.keys())
-        cat = st.pills("1. Bạn muốn làm gì?", keys, default=ss.get("cat") or "buy_sell",
+        cat = st.pills("1. Bạn muốn làm gì?", list(CAT.keys()), default=ss.get("cat") or "buy_sell",
                        format_func=lambda k: CAT[k]["vi"], key="new_cat", required=True) or "buy_sell"
         subs = db.SUBTYPES[cat]
 
-        with st.form("new_post", clear_on_submit=True):
-            photo = st.file_uploader("2. Ảnh món đồ (nên có, giúp tin được chú ý hơn)", type=["jpg", "jpeg", "png", "webp"])
+        with st.form("new_post", clear_on_submit=True, border=False):
+            photo = st.file_uploader("2. Ảnh món đồ (nên có, tin có ảnh được chú ý hơn nhiều)", type=["jpg", "jpeg", "png", "webp"])
             subtype = st.radio("3. Loại tin", list(subs.keys()), format_func=lambda k: subs[k], horizontal=True)
             title = st.text_input("Tiêu đề *", placeholder="VD: Máy tính Casio fx-580VN X còn mới 90%"
                                   if cat != "exchange" else "Món bạn đang có, VD: Sách Địa lí 11")
@@ -633,24 +788,35 @@ def page_new():
             item_type = c1.selectbox("Loại đồ", db.ITEM_TYPES)
             grade = c2.selectbox("Khối lớp", db.GRADES)
             condition = c3.selectbox("Tình trạng", db.CONDITIONS, disabled=cat == "lost_found")
-            price, rent_unit = 0, None
-            if cat == "buy_sell":
-                price = st.number_input("Giá (đ), để 0 nếu muốn thỏa thuận", 0, step=5000)
-            elif cat == "rent":
-                c1, c2 = st.columns(2)
-                price = c1.number_input("Giá thuê (đ)", 0, step=5000)
-                rent_unit = c2.selectbox("Tính theo", ["ngày", "tuần", "tháng"])
+
+            price_text, negotiable, rent_unit = "", False, None
+            if cat in ("buy_sell", "rent"):
+                c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
+                label = "Giá bán (đ) *" if cat == "buy_sell" else "Giá thuê (đ) *"
+                price_text = c1.text_input(label, placeholder="VD: 150000 hoặc 150k")
+                if cat == "rent":
+                    rent_unit = c2.selectbox("Tính theo", ["ngày", "tuần", "tháng"])
+                negotiable = st.checkbox("Giá thỏa thuận (không ghi giá cụ thể)")
+
             location = st.text_input("Địa điểm" + (" mất / nhặt được *" if cat == "lost_found" else " bàn giao"),
                                      placeholder="VD: Phòng 203 nhà A, thư viện, căng-tin...")
-            description = st.text_area("Mô tả", placeholder="Đặc điểm nhận dạng, tình trạng, thời gian có thể gặp...")
+            description = st.text_area("Mô tả", placeholder="Đặc điểm nhận dạng, tình trạng, giờ có thể gặp...")
 
             if st.form_submit_button("Đăng tin", type="primary", width="stretch"):
+                price = 0
+                if cat in ("buy_sell", "rent") and not negotiable:
+                    price = parse_price(price_text)
+                err = None
                 if not title.strip():
-                    st.error("Vui lòng nhập tiêu đề.")
+                    err = "Vui lòng nhập tiêu đề."
                 elif cat == "exchange" and not (want_item or "").strip():
-                    st.error("Vui lòng nhập món bạn muốn đổi lấy.")
+                    err = "Vui lòng nhập món bạn muốn đổi lấy."
                 elif cat == "lost_found" and not location.strip():
-                    st.error("Vui lòng nhập địa điểm mất / nhặt được.")
+                    err = "Vui lòng nhập địa điểm mất / nhặt được."
+                elif cat in ("buy_sell", "rent") and not negotiable and not price:
+                    err = "Vui lòng nhập giá (VD: 150000 hoặc 150k), hoặc tick “Giá thỏa thuận”."
+                if err:
+                    st.error(err)
                 else:
                     pid = db.create_post(ss.user["id"], cat, subtype, title, description, item_type, grade,
                                          "" if cat == "lost_found" else condition, price, rent_unit, want_item,
@@ -660,7 +826,7 @@ def page_new():
 
 # ====================================================================== TIN NHẮN
 def page_inbox():
-    st.markdown('<h2 style="font-weight:800">Tin nhắn</h2>', unsafe_allow_html=True)
+    section("Tin nhắn", "trò chuyện để hẹn gặp ở trường")
     convs = db.list_conversations(ss.user["id"])
     if not convs:
         st.markdown('<div class="se-empty"><b>Chưa có cuộc trò chuyện nào</b>Mở một tin bạn quan tâm và bấm “Nhắn tin cho người đăng”.</div>',
@@ -676,71 +842,38 @@ def page_inbox():
             if st.button(f"**{c['other_name']}**{dot}  \n{c['post_title'][:34]}", key=f"conv_{c['post_id']}_{c['other_id']}",
                          width="stretch", type="primary" if active else "secondary"):
                 ss.chat = (c["other_id"], c["post_id"]); st.rerun()
-    with right:
+    with right, st.container(key="inboxbox"):
         other_id, post_id = ss.chat
         other, post = db.get_user(other_id), db.get_post(post_id)
-        with st.container(border=True):
-            h1, h2 = st.columns([4, 1], vertical_alignment="center")
-            h1.markdown(f'<div class="se-sellerrow">{avatar(other["full_name"], 38)}<div><b>{esc(other["full_name"])}</b>'
-                        f'<small>về tin: {esc(post["title"]) if post else "(tin đã xóa)"}</small></div></div>',
-                        unsafe_allow_html=True)
-            if post and h2.button("Xem tin", key="see_post"):
-                go("detail", post_id=post_id)
-            box = st.container(height=420, border=False)
-            with box:
-                for m in db.get_thread(ss.user["id"], other_id, post_id):
-                    mine = m["sender_id"] == ss.user["id"]
-                    with st.chat_message("user" if mine else "assistant", avatar="🙂" if mine else "👤"):
-                        st.write(m["content"])
-                        st.caption(ago(m["created_at"]))
-            reply = st.chat_input("Nhập tin nhắn...")
-            if reply:
-                db.send_message(post_id, ss.user["id"], other_id, reply)
-                st.rerun()
-
-
-# ====================================================================== ĐĂNG NHẬP / ĐĂNG KÝ
-def page_auth():
-    _, mid, _ = st.columns([1, 1.3, 1])
-    with mid:
-        st.markdown(f'<div style="display:flex;justify-content:center;margin:20px 0 8px">{logo_html(56, tagline=True)}</div>',
-                    unsafe_allow_html=True)
-        t1, t2 = st.tabs(["Đăng nhập", "Tạo tài khoản"])
-        with t1, st.form("login"):
-            u = st.text_input("Tên đăng nhập")
-            pw = st.text_input("Mật khẩu", type="password")
-            if st.form_submit_button("Đăng nhập", type="primary", width="stretch"):
-                user = db.login(u, pw)
-                if user:
-                    ss.user = user
-                    go("home")
-                st.error("Sai tên đăng nhập hoặc mật khẩu.")
-        with t2, st.form("register"):
-            full_name = st.text_input("Họ và tên *")
-            c1, c2 = st.columns(2)
-            class_name = c1.text_input("Lớp", placeholder="10A1")
-            phone = c2.text_input("SĐT / Zalo")
-            u = st.text_input("Tên đăng nhập * (≥ 3 ký tự)")
-            pw = st.text_input("Mật khẩu * (≥ 6 ký tự)", type="password")
-            if st.form_submit_button("Tạo tài khoản", type="primary", width="stretch"):
-                if not full_name.strip():
-                    st.error("Vui lòng nhập họ tên.")
-                else:
-                    ok, res = db.create_user(u, pw, full_name, class_name, phone)
-                    if ok:
-                        ss.user = db.get_user(res)
-                        go("home")
-                    st.error(res)
+        h1, h2 = st.columns([4, 1], vertical_alignment="center")
+        h1.markdown(f'<div class="se-sellerrow">{avatar(other["full_name"], 40)}<div><b>{esc(other["full_name"])}</b>'
+                    f'<small>về tin: {esc(post["title"]) if post else "(tin đã xóa)"}</small></div></div>', unsafe_allow_html=True)
+        if post and h2.button("Xem tin", key="see_post"):
+            go("detail", post_id=post_id)
+        with st.container(height=420, border=False):
+            for m in db.get_thread(ss.user["id"], other_id, post_id):
+                mine = m["sender_id"] == ss.user["id"]
+                with st.chat_message("user" if mine else "assistant", avatar="🙂" if mine else "👤"):
+                    st.write(m["content"])
+                    st.caption(ago(m["created_at"]))
+        reply = st.chat_input("Nhập tin nhắn...")
+        if reply:
+            db.send_message(post_id, ss.user["id"], other_id, reply)
+            st.rerun()
 
 
 # ====================================================================== ĐIỀU HƯỚNG
 PAGES = {"home": page_home, "cat": page_category, "search": page_search, "detail": page_detail,
-         "profile": page_profile, "new": page_new, "inbox": page_inbox, "auth": page_auth}
-if ss.page in ("new", "inbox") and not ss.user:
-    ss.page = "auth"
+         "profile": page_profile, "new": page_new, "inbox": page_inbox}
+
+if not ss.user:                     # Bắt đăng nhập / đăng ký ngay khi vào web
+    page_landing()
+    flush_cookie()
+    st.stop()
 
 header()
 PAGES.get(ss.page, page_home)()
 mobile_nav()
-st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:12.5px;margin-top:48px">'
-            f'© School Exchange · Kết nối để chia sẻ, tái sử dụng để phát triển bền vững</div>', unsafe_allow_html=True)
+flush_cookie()
+st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:13px;margin-top:56px" class="se-hand">'
+            f'School Exchange · kết nối để chia sẻ, tái sử dụng để phát triển bền vững ✏️</div>', unsafe_allow_html=True)

@@ -1,14 +1,38 @@
 """
-db.py — Tầng dữ liệu của SCHOOL EXCHANGE (SQLite, miễn phí, không cần cài server).
+db.py — Tầng dữ liệu của SCHOOL EXCHANGE.
 Mọi thao tác đọc/ghi CSDL đều nằm ở file này; app.py chỉ gọi các hàm bên dưới.
+
+Hai chế độ, tự chọn:
+  • Có DATABASE_URL (trong Secrets của Streamlit hoặc biến môi trường) → PostgreSQL / Supabase
+    — dữ liệu lưu lâu dài, dùng khi đưa web lên mạng.
+  • Không có → SQLite (file school_exchange.db) — dùng khi chạy thử trên máy và trong notebook.
 """
 import hashlib
 import os
 import secrets
 import sqlite3
+import threading
 from datetime import datetime
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "school_exchange.db")
+
+
+def _database_url():
+    url = os.environ.get("DATABASE_URL", "").strip()
+    if url:
+        return url
+    try:  # chỉ đọc Secrets khi chạy bằng "streamlit run" (notebook luôn dùng SQLite)
+        from streamlit import runtime
+        if runtime.exists():
+            import streamlit as st
+            return str(st.secrets.get("DATABASE_URL", "")).strip()
+    except Exception:
+        pass
+    return ""
+
+
+DATABASE_URL = _database_url()
+USE_PG = DATABASE_URL.startswith(("postgres://", "postgresql://"))
 
 # 5 chức năng chính
 CATEGORIES = {
@@ -35,15 +59,106 @@ GRADES = ["Không áp dụng", "Lớp 10", "Lớp 11", "Lớp 12"]
 
 
 # ---------------------------------------------------------------- kết nối
+_pg_conn = None
+_pg_lock = threading.Lock()
+
+
+class _Result:
+    """Kết quả truy vấn đã đọc sẵn — dùng như cursor của sqlite3."""
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchone(self):
+        return self.rows[0] if self.rows else None
+
+    def fetchall(self):
+        return self.rows
+
+    def __iter__(self):
+        return iter(self.rows)
+
+
+class _PGConn:
+    """Bọc PostgreSQL để dùng y như sqlite3: dấu ?, with get_conn() as conn, conn.execute(...)."""
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, args=()):
+        global _pg_conn
+        import psycopg
+        from psycopg.rows import dict_row
+        sql = sql.replace("?", "%s").replace(" LIKE ", " ILIKE ")   # ILIKE: tìm không phân biệt hoa/thường
+        with _pg_lock:
+            for attempt in (1, 2):
+                try:
+                    if _pg_conn is None or _pg_conn.closed or _pg_conn.broken:
+                        _pg_conn = psycopg.connect(DATABASE_URL, autocommit=True, row_factory=dict_row,
+                                                   prepare_threshold=None, connect_timeout=15)
+                    cur = _pg_conn.execute(sql, args)
+                    return _Result(cur.fetchall() if cur.description else [])
+                except psycopg.OperationalError:
+                    _pg_conn = None          # mất kết nối (máy chủ ngắt khi rảnh) → nối lại 1 lần
+                    if attempt == 2:
+                        raise
+
+
 def get_conn():
+    if USE_PG:
+        return _PGConn()
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row          # truy cập cột theo tên: row["title"]
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
+PG_SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id BIGSERIAL PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL,
+    full_name TEXT NOT NULL, class_name TEXT, phone TEXT, is_admin INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL, student_id TEXT);
+CREATE TABLE IF NOT EXISTS posts (
+    id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    category TEXT NOT NULL, subtype TEXT NOT NULL, title TEXT NOT NULL, description TEXT,
+    item_type TEXT, grade TEXT, condition TEXT, price BIGINT DEFAULT 0, rent_unit TEXT,
+    want_item TEXT, location TEXT, image BYTEA, status TEXT DEFAULT 'open',
+    featured INTEGER DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+    id BIGSERIAL PRIMARY KEY, post_id BIGINT REFERENCES posts(id) ON DELETE CASCADE,
+    sender_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    receiver_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    content TEXT NOT NULL, is_read INTEGER DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS favorites (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL, PRIMARY KEY (user_id, post_id));
+CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id TEXT;
+CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category, status);
+CREATE INDEX IF NOT EXISTS idx_msg_recv ON messages(receiver_id, is_read);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id) WHERE student_id IS NOT NULL AND student_id <> '';
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE favorites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sessions ENABLE ROW LEVEL SECURITY
+"""
+# ROW LEVEL SECURITY: chặn truy cập bảng qua API công khai của Supabase.
+# App vẫn đọc/ghi bình thường vì kết nối bằng tài khoản chủ CSDL.
+
+
 def init_db():
-    """Tạo 3 bảng nếu chưa có: users, posts, messages."""
+    """Tạo các bảng nếu chưa có: users, posts, messages, favorites, sessions."""
+    if USE_PG:
+        with get_conn() as conn:
+            for stmt in PG_SCHEMA.split(";"):
+                if stmt.strip():
+                    conn.execute(stmt)
+        return
     with get_conn() as conn:
         conn.executescript("""
         CREATE TABLE IF NOT EXISTS users (
@@ -90,9 +205,20 @@ def init_db():
             created_at TEXT NOT NULL,
             PRIMARY KEY (user_id, post_id)
         );
+        CREATE TABLE IF NOT EXISTS sessions (
+            token      TEXT PRIMARY KEY,
+            user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category, status);
         CREATE INDEX IF NOT EXISTS idx_msg_recv ON messages(receiver_id, is_read);
         """)
+        # Nâng cấp CSDL cũ: thêm cột mã số học sinh nếu chưa có
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+        if "student_id" not in cols:
+            conn.execute("ALTER TABLE users ADD COLUMN student_id TEXT")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id)"
+                     " WHERE student_id IS NOT NULL AND student_id <> ''")
 
 
 def _now():
@@ -111,27 +237,34 @@ def _check_password(password, stored):
     return secrets.compare_digest(_hash_password(password, salt), stored)
 
 
-def create_user(username, password, full_name, class_name="", phone=""):
-    """Trả về (True, id) nếu thành công, (False, lý do) nếu lỗi."""
-    username = username.strip().lower()
-    if len(username) < 3 or len(password) < 6:
-        return False, "Tên đăng nhập ≥ 3 ký tự, mật khẩu ≥ 6 ký tự."
-    try:
-        with get_conn() as conn:
-            cur = conn.execute(
-                "INSERT INTO users (username, password_hash, full_name, class_name, phone, created_at)"
-                " VALUES (?,?,?,?,?,?)",
-                (username, _hash_password(password), full_name.strip(), class_name.strip(),
-                 phone.strip(), _now()))
-            return True, cur.lastrowid
-    except sqlite3.IntegrityError:
-        return False, "Tên đăng nhập đã tồn tại."
+def create_user(username, password, full_name, class_name="", phone="", student_id=""):
+    """Trả về (True, id) nếu thành công, (False, lý do) nếu lỗi.
+    Đăng nhập bằng mã số học sinh; nếu không truyền username thì username = mã số học sinh."""
+    student_id = student_id.strip().upper()
+    if not (4 <= len(student_id) <= 20) or not student_id.replace("-", "").isalnum():
+        return False, "Mã số học sinh gồm 4–20 ký tự chữ hoặc số."
+    if len(password) < 6:
+        return False, "Mật khẩu cần ít nhất 6 ký tự."
+    username = (username or student_id).strip().lower()
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE student_id=?", (student_id,)).fetchone():
+            return False, "Mã số học sinh này đã được đăng ký."
+        if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
+            return False, "Tài khoản này đã tồn tại."
+        cur = conn.execute(
+            "INSERT INTO users (username, password_hash, full_name, class_name, phone, student_id, created_at)"
+            " VALUES (?,?,?,?,?,?,?) RETURNING id",
+            (username, _hash_password(password), full_name.strip(), class_name.strip(),
+             phone.strip(), student_id, _now()))
+        return True, cur.fetchone()["id"]
 
 
 def login(username, password):
+    """Đăng nhập bằng mã số học sinh (tài khoản cũ vẫn dùng được tên đăng nhập)."""
+    key = username.strip()
     with get_conn() as conn:
-        row = conn.execute("SELECT * FROM users WHERE username=?",
-                           (username.strip().lower(),)).fetchone()
+        row = conn.execute("SELECT * FROM users WHERE username=? OR student_id=?",
+                           (key.lower(), key.upper())).fetchone()
     if row and _check_password(password, row["password_hash"]):
         return dict(row)
     return None
@@ -151,10 +284,10 @@ def create_post(user_id, category, subtype, title, description="", item_type="",
         cur = conn.execute(
             """INSERT INTO posts (user_id, category, subtype, title, description, item_type,
                grade, condition, price, rent_unit, want_item, location, image, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
             (user_id, category, subtype, title.strip(), description.strip(), item_type, grade,
              condition, int(price or 0), rent_unit, want_item, location.strip(), image, _now()))
-        return cur.lastrowid
+        return cur.fetchone()["id"]
 
 
 def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=None,
@@ -292,8 +425,8 @@ def get_thread(user_id, other_id, post_id):
 
 def unread_count(user_id):
     with get_conn() as conn:
-        return conn.execute("SELECT COUNT(*) FROM messages WHERE receiver_id=? AND is_read=0",
-                            (user_id,)).fetchone()[0]
+        return conn.execute("SELECT COUNT(*) AS n FROM messages WHERE receiver_id=? AND is_read=0",
+                            (user_id,)).fetchone()["n"]
 
 
 # ---------------------------------------------------------------- lưu tin (♡)
@@ -334,7 +467,8 @@ def list_favorites(user_id):
 # ---------------------------------------------------------------- hồ sơ & bộ đếm tác động
 def user_stats(user_id):
     with get_conn() as conn:
-        r = conn.execute("""SELECT SUM(status='open') AS open_n, SUM(status='closed') AS done_n
+        r = conn.execute("""SELECT SUM(CASE WHEN status='open' THEN 1 ELSE 0 END) AS open_n,
+                                   SUM(CASE WHEN status='closed' THEN 1 ELSE 0 END) AS done_n
                             FROM posts WHERE user_id=?""", (user_id,)).fetchone()
     return {"open": r["open_n"] or 0, "done": r["done_n"] or 0}
 
@@ -342,9 +476,32 @@ def user_stats(user_id):
 def impact_stats():
     """Số liệu thật từ CSDL cho băng 'tác động' trên trang chủ."""
     with get_conn() as conn:
-        done = conn.execute("SELECT COUNT(*) FROM posts WHERE status='closed'").fetchone()[0]
-        free_done = conn.execute("SELECT COUNT(*) FROM posts WHERE status='closed' AND category='free'"
-                                 ).fetchone()[0]
-        users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
-        open_n = conn.execute("SELECT COUNT(*) FROM posts WHERE status='open'").fetchone()[0]
-    return {"done": done, "free_done": free_done, "users": users, "open": open_n}
+        r = conn.execute("""SELECT
+              (SELECT COUNT(*) FROM posts WHERE status='closed') AS done,
+              (SELECT COUNT(*) FROM posts WHERE status='closed' AND category='free') AS free_done,
+              (SELECT COUNT(*) FROM users) AS users,
+              (SELECT COUNT(*) FROM posts WHERE status='open') AS open_n""").fetchone()
+    return {"done": r["done"], "free_done": r["free_done"], "users": r["users"], "open": r["open_n"]}
+
+
+# ---------------------------------------------------------------- ghi nhớ đăng nhập
+def create_session(user_id):
+    token = secrets.token_urlsafe(32)
+    with get_conn() as conn:
+        conn.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?,?,?)",
+                     (token, user_id, _now()))
+    return token
+
+
+def user_from_session(token):
+    if not isinstance(token, str) or not token:
+        return None
+    with get_conn() as conn:
+        row = conn.execute("""SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
+                              WHERE s.token=?""", (token,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_session(token):
+    with get_conn() as conn:
+        conn.execute("DELETE FROM sessions WHERE token=?", (token,))
