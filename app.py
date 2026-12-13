@@ -65,6 +65,8 @@ class Q:
     user_stats = staticmethod(_cached(db.user_stats))
     unread_count = staticmethod(_cached(db.unread_count))
     unread_summary = staticmethod(_cached(db.unread_summary))
+    conversations = staticmethod(_cached(db.list_conversations))
+    thread = staticmethod(_cached(db.thread_messages))
     is_favorite = staticmethod(_cached(db.is_favorite))
     list_favorites = staticmethod(_cached(db.list_favorites))
     suggest = staticmethod(_cached(_suggest))
@@ -73,7 +75,7 @@ class Q:
 
 def refresh_cache():
     for name in ("list_posts", "get_post", "get_user", "impact_stats", "count_by_category", "favorite_counts",
-                 "user_stats", "unread_count", "unread_summary", "is_favorite", "list_favorites", "suggest", "my_matches"):
+                 "user_stats", "unread_count", "unread_summary", "conversations", "thread", "is_favorite", "list_favorites", "suggest", "my_matches"):
         getattr(Q, name).clear()
 
 
@@ -1121,50 +1123,66 @@ def page_new():
 
 
 # ====================================================================== TIN NHẮN
-@st.fragment(run_every=8)
-def chat_thread(other_id, post_id):
-    """Khung chat tự cập nhật mỗi 8 giây → tin trả lời của người kia tự hiện ra."""
-    with st.container(height=420, border=False):
-        thread = db.get_thread(ss.user["id"], other_id, post_id)      # đồng thời đánh dấu đã đọc
-        Q.unread_count.clear()
-        Q.unread_summary.clear()
-        for m in thread:
-            mine = m["sender_id"] == ss.user["id"]
-            with st.chat_message("user" if mine else "assistant", avatar="🙂" if mine else "👤"):
-                st.write(m["content"])
-                st.caption(ago(m["created_at"]))
+def open_chat(other_id, post_id):
+    ss.chat = (other_id, post_id)
+
+
+def mark_chat_read(other_id, post_id):
+    db.mark_read(ss.user["id"], other_id, post_id)
+    for name in ("conversations", "thread", "unread_count", "unread_summary"):
+        getattr(Q, name).clear()
 
 
 def page_inbox():
     section("Tin nhắn", "trò chuyện để hẹn gặp ở trường")
-    convs = db.list_conversations(ss.user["id"])
+    inbox_body()
+
+
+@st.fragment(run_every=8)
+def inbox_body():
+    """Cả khung Tin nhắn là 1 vùng cập nhật riêng: bấm đổi cuộc trò chuyện chỉ tải lại vùng này (nhanh),
+    và tự làm mới mỗi 8 giây để tin của người kia tự hiện ra."""
+    uid = ss.user["id"]
+    convs = Q.conversations(uid)
     if not convs:
         st.markdown('<div class="se-empty"><b>Chưa có cuộc trò chuyện nào</b>Mở một tin bạn quan tâm và bấm “Nhắn tin cho người đăng”.</div>',
                     unsafe_allow_html=True)
         return
-    if not ss.chat:
-        ss.chat = (convs[0]["other_id"], convs[0]["post_id"])
+    keys = [(c["other_id"], c["post_id"]) for c in convs]
+    if ss.chat not in keys:
+        ss.chat = keys[0]
+    other_id, post_id = ss.chat
+    cur = next(c for c in convs if (c["other_id"], c["post_id"]) == ss.chat)
+    if cur["unread"]:                                   # chỉ đánh dấu khi thật sự có tin chưa đọc
+        mark_chat_read(other_id, post_id)
+        convs = Q.conversations(uid)
+    st.markdown(badge_css(Q.unread_count(uid)), unsafe_allow_html=True)
+
     left, right = st.columns([1, 2.2], gap="medium")
     with left:
         for c in convs:
             dot = f"  ●{c['unread']}" if c["unread"] else ""
-            active = ss.chat == (c["other_id"], c["post_id"])
-            if st.button(f"**{c['other_name']}**{dot}  \n{c['post_title'][:34]}", key=f"conv_{c['post_id']}_{c['other_id']}",
-                         width="stretch", type="primary" if active else "secondary"):
-                ss.chat = (c["other_id"], c["post_id"]); st.rerun()
+            active = (c["other_id"], c["post_id"]) == ss.chat
+            st.button(f"**{c['other_name']}**{dot}  \n{c['post_title'][:34]}", key=f"conv_{c['post_id']}_{c['other_id']}",
+                      width="stretch", type="primary" if active else "secondary",
+                      on_click=open_chat, args=(c["other_id"], c["post_id"]))
     with right, st.container(key="inboxbox"):
-        other_id, post_id = ss.chat
         other, post = Q.get_user(other_id), Q.get_post(post_id)
         h1, h2 = st.columns([4, 1], vertical_alignment="center")
         h1.markdown(f'<div class="se-sellerrow">{avatar(other["full_name"], 40, other.get("avatar"))}<div><b>{esc(other["full_name"])}</b>'
                     f'<small>về tin: {esc(post["title"]) if post else "(tin đã xóa)"}</small></div></div>', unsafe_allow_html=True)
         if post and h2.button("Xem tin", key="see_post"):
             go("detail", post_id=post_id)
-        chat_thread(other_id, post_id)
-        reply = st.chat_input("Nhập tin nhắn...")
+        with st.container(height=420, border=False):
+            for m in Q.thread(uid, other_id, post_id):
+                mine = m["sender_id"] == uid
+                with st.chat_message("user" if mine else "assistant", avatar="🙂" if mine else "👤"):
+                    st.write(m["content"])
+                    st.caption(ago(m["created_at"]))
+        reply = st.chat_input("Nhập tin nhắn...", key="chat_reply")
         if reply:
-            W.send_message(post_id, ss.user["id"], other_id, reply)
-            st.rerun()
+            W.send_message(post_id, uid, other_id, reply)
+            st.rerun(scope="fragment")
 
 
 # ====================================================================== ĐIỀU HƯỚNG
@@ -1180,11 +1198,9 @@ if ss.get("toast"):
     st.toast(ss.toast, icon="✅")
     ss.toast = None
 header()
-if ss.page != "inbox":
+if ss.page != "inbox":           # trang Tin nhắn tự cập nhật chấm đỏ (trong inbox_body)
     message_watch()
 PAGES.get(ss.page, page_home)()
-if ss.page == "inbox":           # ở trang Tin nhắn: đếm SAU khi đã đánh dấu đã đọc → chấm đỏ tắt ngay
-    message_watch()
 mobile_nav()
 flush_cookie()
 st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:13px;margin-top:56px" class="se-hand">'

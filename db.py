@@ -459,24 +459,39 @@ def send_message(post_id, sender_id, receiver_id, content):
 
 
 def list_conversations(user_id):
-    """Mỗi cặp (tin đăng, người kia) là một cuộc trò chuyện."""
+    """Mỗi cặp (tin đăng, người kia) là một cuộc trò chuyện. Gộp thành 1 truy vấn duy nhất (nhanh)."""
     sql = """
-    SELECT m.post_id,
-           CASE WHEN m.sender_id=? THEN m.receiver_id ELSE m.sender_id END AS other_id,
-           MAX(m.id) AS last_id,
-           SUM(CASE WHEN m.receiver_id=? AND m.is_read=0 THEN 1 ELSE 0 END) AS unread
-    FROM messages m WHERE m.sender_id=? OR m.receiver_id=?
-    GROUP BY m.post_id, other_id ORDER BY last_id DESC"""
+    SELECT c.post_id, c.other_id, c.last_id, c.unread,
+           u.full_name AS other_name, u.avatar AS other_avatar, p.title AS post_title
+    FROM (SELECT x.post_id, x.other_id, MAX(x.id) AS last_id,
+                 SUM(CASE WHEN x.receiver_id=? AND x.is_read=0 THEN 1 ELSE 0 END) AS unread
+          FROM (SELECT m.id, m.post_id, m.receiver_id, m.is_read,
+                       CASE WHEN m.sender_id=? THEN m.receiver_id ELSE m.sender_id END AS other_id
+                FROM messages m WHERE m.sender_id=? OR m.receiver_id=?) x
+          GROUP BY x.post_id, x.other_id) c
+    LEFT JOIN users u ON u.id = c.other_id
+    LEFT JOIN posts p ON p.id = c.post_id
+    ORDER BY c.last_id DESC"""
     with get_conn() as conn:
         rows = conn.execute(sql, (user_id,) * 4).fetchall()
-        out = []
-        for r in rows:
-            other = conn.execute("SELECT full_name, avatar FROM users WHERE id=?", (r["other_id"],)).fetchone()
-            post = conn.execute("SELECT title FROM posts WHERE id=?", (r["post_id"],)).fetchone()
-            out.append({**dict(r), "other_name": other["full_name"] if other else "?",
-                        "other_avatar": other["avatar"] if other else None,
-                        "post_title": post["title"] if post else "(tin đã xóa)"})
-    return out
+    return [{**dict(r), "other_name": r["other_name"] or "?", "post_title": r["post_title"] or "(tin đã xóa)",
+             "unread": int(r["unread"] or 0)} for r in rows]
+
+
+def thread_messages(user_id, other_id, post_id):
+    """Nội dung 1 cuộc trò chuyện (chỉ đọc, không đánh dấu)."""
+    with get_conn() as conn:
+        rows = conn.execute("""SELECT * FROM messages WHERE post_id=? AND
+                               ((sender_id=? AND receiver_id=?) OR (sender_id=? AND receiver_id=?))
+                               ORDER BY id""", (post_id, user_id, other_id, other_id, user_id)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def mark_read(user_id, other_id, post_id):
+    """Đánh dấu đã đọc các tin người kia gửi cho mình trong cuộc trò chuyện này."""
+    with get_conn() as conn:
+        conn.execute("UPDATE messages SET is_read=1 WHERE receiver_id=? AND sender_id=? AND post_id=? AND is_read=0",
+                     (user_id, other_id, post_id))
 
 
 def get_thread(user_id, other_id, post_id):
