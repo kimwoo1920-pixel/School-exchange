@@ -64,6 +64,7 @@ class Q:
     favorite_counts = staticmethod(_cached(db.favorite_counts))
     user_stats = staticmethod(_cached(db.user_stats))
     unread_count = staticmethod(_cached(db.unread_count))
+    unread_summary = staticmethod(_cached(db.unread_summary))
     is_favorite = staticmethod(_cached(db.is_favorite))
     list_favorites = staticmethod(_cached(db.list_favorites))
     suggest = staticmethod(_cached(_suggest))
@@ -72,7 +73,7 @@ class Q:
 
 def refresh_cache():
     for name in ("list_posts", "get_post", "get_user", "impact_stats", "count_by_category", "favorite_counts",
-                 "user_stats", "unread_count", "is_favorite", "list_favorites", "suggest", "my_matches"):
+                 "user_stats", "unread_count", "unread_summary", "is_favorite", "list_favorites", "suggest", "my_matches"):
         getattr(Q, name).clear()
 
 
@@ -746,7 +747,6 @@ def on_search():
 
 
 def header():
-    unread = Q.unread_count(ss.user["id"])
     with st.container(key="hdr"):
         c1, c2, c3 = st.columns([2.3, 4.4, 3.5], vertical_alignment="center")
         c1.markdown(logo_html(40), unsafe_allow_html=True)
@@ -755,7 +755,7 @@ def header():
         with c3, st.container(key="hdr-actions"):
             a1, a2, a3 = st.columns([1.15, 1, 1.15], gap="small")
             cur = active_tab()
-            if a1.button(f"Tin nhắn{f' ({unread})' if unread else ''}", icon=":material/chat_bubble:", width="stretch",
+            if a1.button("Tin nhắn", icon=":material/chat_bubble:", width="stretch",
                          key=f"hdr-chat-{'on' if cur == 'chat' else 'off'}"):
                 go("inbox")
             if a2.button(ss.user["full_name"].split()[-1], icon=":material/person:", width="stretch",
@@ -789,7 +789,6 @@ def active_tab():
 
 
 def mobile_nav():
-    unread = Q.unread_count(ss.user["id"])
     cur = active_tab()
     k = lambda name: f"mnav-{name}-{'on' if cur == name else 'off'}"
     with st.container(key="mnav"):
@@ -798,10 +797,42 @@ def mobile_nav():
             go("home", cat=None)
         if c[1].button("Đăng tin", icon=":material/add_circle:", key=k("post")):
             go("new")
-        if c[2].button(f"Tin nhắn{f' {unread}' if unread else ''}", icon=":material/chat_bubble:", key=k("chat")):
+        if c[2].button("Tin nhắn", icon=":material/chat_bubble:", key=k("chat")):
             go("inbox")
         if c[3].button("Tôi", icon=":material/person:", key=k("me")):
             go("profile", profile_id=ss.user["id"])
+
+
+# ====================================================================== THÔNG BÁO TIN NHẮN MỚI
+CHECK_EVERY = 15        # giây: tự kiểm tra tin nhắn mới (chỉ chạy phần nhỏ này, không tải lại cả trang)
+
+
+def badge_css(n):
+    """Chấm đỏ có số trên nút Tin nhắn (thanh trên máy tính + thanh dưới điện thoại)."""
+    if not n:
+        return "<style>[class*='st-key-hdr-chat'] button::after,[class*='st-key-mnav-chat'] button::after{display:none}</style>"
+    txt = "9+" if n > 9 else str(n)
+    return ("<style>[class*='st-key-hdr-chat'] button,[class*='st-key-mnav-chat'] button{position:relative;overflow:visible}"
+            "[class*='st-key-hdr-chat'] button::after,[class*='st-key-mnav-chat'] button::after{"
+            f"content:'{txt}';position:absolute;top:-6px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;"
+            "background:#E5484D;color:#fff;font-size:11.5px;font-weight:800;line-height:20px;text-align:center;"
+            "box-shadow:0 0 0 2px #fff;animation:se-pop .3s ease}"
+            "[class*='st-key-mnav-chat'] button::after{top:0;right:calc(50% - 26px)}"
+            "@keyframes se-pop{0%{transform:scale(.3)}70%{transform:scale(1.15)}100%{transform:scale(1)}}</style>")
+
+
+@st.fragment(run_every=CHECK_EVERY)
+def message_watch():
+    info = Q.unread_summary(ss.user["id"])
+    st.markdown(badge_css(info["count"]), unsafe_allow_html=True)
+    last = info["last"]
+    if last and last["id"] != ss.get("notified_id"):
+        if ss.page != "inbox":
+            text = " ".join(str(last["content"]).split())
+            text = text[:70] + ("…" if len(text) > 70 else "")
+            more = f" (và {info['count'] - 1} tin khác)" if info["count"] > 1 else ""
+            st.toast(f"**{last['sender_name']}**: {text}{more}", icon="💬", duration=8)
+        ss.notified_id = last["id"]
 
 
 # ====================================================================== TRANG CHỦ
@@ -1090,6 +1121,20 @@ def page_new():
 
 
 # ====================================================================== TIN NHẮN
+@st.fragment(run_every=8)
+def chat_thread(other_id, post_id):
+    """Khung chat tự cập nhật mỗi 8 giây → tin trả lời của người kia tự hiện ra."""
+    with st.container(height=420, border=False):
+        thread = db.get_thread(ss.user["id"], other_id, post_id)      # đồng thời đánh dấu đã đọc
+        Q.unread_count.clear()
+        Q.unread_summary.clear()
+        for m in thread:
+            mine = m["sender_id"] == ss.user["id"]
+            with st.chat_message("user" if mine else "assistant", avatar="🙂" if mine else "👤"):
+                st.write(m["content"])
+                st.caption(ago(m["created_at"]))
+
+
 def page_inbox():
     section("Tin nhắn", "trò chuyện để hẹn gặp ở trường")
     convs = db.list_conversations(ss.user["id"])
@@ -1115,14 +1160,7 @@ def page_inbox():
                     f'<small>về tin: {esc(post["title"]) if post else "(tin đã xóa)"}</small></div></div>', unsafe_allow_html=True)
         if post and h2.button("Xem tin", key="see_post"):
             go("detail", post_id=post_id)
-        with st.container(height=420, border=False):
-            thread = db.get_thread(ss.user["id"], other_id, post_id)
-            Q.unread_count.clear()
-            for m in thread:
-                mine = m["sender_id"] == ss.user["id"]
-                with st.chat_message("user" if mine else "assistant", avatar="🙂" if mine else "👤"):
-                    st.write(m["content"])
-                    st.caption(ago(m["created_at"]))
+        chat_thread(other_id, post_id)
         reply = st.chat_input("Nhập tin nhắn...")
         if reply:
             W.send_message(post_id, ss.user["id"], other_id, reply)
@@ -1142,7 +1180,11 @@ if ss.get("toast"):
     st.toast(ss.toast, icon="✅")
     ss.toast = None
 header()
+if ss.page != "inbox":
+    message_watch()
 PAGES.get(ss.page, page_home)()
+if ss.page == "inbox":           # ở trang Tin nhắn: đếm SAU khi đã đánh dấu đã đọc → chấm đỏ tắt ngay
+    message_watch()
 mobile_nav()
 flush_cookie()
 st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:13px;margin-top:56px" class="se-hand">'

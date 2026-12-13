@@ -489,6 +489,18 @@ def get_thread(user_id, other_id, post_id):
     return [dict(r) for r in rows]
 
 
+def unread_summary(user_id):
+    """Số tin chưa đọc + tin chưa đọc mới nhất (người gửi, nội dung) để hiện thông báo."""
+    with get_conn() as conn:
+        n = conn.execute("SELECT COUNT(*) AS n FROM messages WHERE receiver_id=? AND is_read=0",
+                         (user_id,)).fetchone()["n"]
+        row = conn.execute("""SELECT m.id, m.sender_id, m.post_id, m.content, u.full_name AS sender_name
+                              FROM messages m JOIN users u ON u.id = m.sender_id
+                              WHERE m.receiver_id=? AND m.is_read=0 ORDER BY m.id DESC LIMIT 1""",
+                           (user_id,)).fetchone()
+    return {"count": n, "last": dict(row) if row else None}
+
+
 def unread_count(user_id):
     with get_conn() as conn:
         return conn.execute("SELECT COUNT(*) AS n FROM messages WHERE receiver_id=? AND is_read=0",
