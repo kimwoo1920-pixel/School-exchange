@@ -315,26 +315,43 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .se-mobile-only{{display:none}}
 .st-key-authbox [data-testid="stElementContainer"]:has(.se-mobile-only){{display:none}}
 .st-key-cookiejar{{display:none}}
+@media (hover:none){{
+  [class*="st-key-card-"]:hover,[class*="st-key-tile-"]:hover{{transform:none!important;box-shadow:{SH}!important}}
+  .stButton button:hover,.stFormSubmitButton button:hover{{transform:none!important}}
+}}
 @media (max-width:640px){{
   .stApp::before{{display:none}}
-  .block-container,[data-testid="stMainBlockContainer"]{{padding-left:12px!important;padding-right:12px!important}}
+  .block-container,[data-testid="stMainBlockContainer"]{{padding-left:12px!important;padding-right:12px!important;padding-bottom:10rem!important}}
   .st-key-hdr-actions{{display:none!important}}
   .se-hero{{padding:24px 20px}} .se-hero h1{{font-size:1.9rem}} .se-hero-art,.se-hero-note{{display:none}}
   .se-stat{{flex:1;min-width:0;padding:8px 10px}} .se-stat b{{font-size:21px}} .se-stat span{{font-size:11.5px;display:block;line-height:1.3}}
   .se-land h1{{font-size:2.2rem}} .se-collage{{display:none}} .se-mobile-only{{display:block}} .se-desktop-only{{display:none}}
   .st-key-authbox [data-testid="stElementContainer"]:has(.se-mobile-only){{display:block}}
-  .st-key-landwrap [data-testid="stHorizontalBlock"]{{flex-direction:column-reverse!important}}
+  .st-key-landwrap [data-testid="stHorizontalBlock"]{{flex-direction:column-reverse!important;gap:8px!important}}
+  .st-key-landwrap [data-testid="stElementContainer"]:has(.se-desktop-only){{display:none!important}}
+  .se-land h1{{margin-top:6px!important}}
+  .st-key-landwrap [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{{width:100%!important;min-width:100%!important;flex:1 1 100%!important}}
+  /* iPhone tự phóng to trang khi chữ trong ô nhập < 16px → giữ 16px để trang không bị xô lệch */
+  input,textarea,select,[data-baseweb="select"] div{{font-size:16px!important}}
+  /* hàng nút Xem / Xong / Xóa trong thẻ tin: luôn nằm trên 1 hàng */
+  [class*="st-key-grid-"] [class*="st-key-card-"] [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:0!important}}
+  [class*="st-key-grid-"] [class*="st-key-card-"] [data-testid="stColumn"]{{flex:1 1 0!important;min-width:0!important;width:auto!important}}
+  [class*="st-key-card-"] .stButton button{{padding-left:2px;padding-right:2px}}
+  [class*="st-key-card-"] .stButton button p{{font-size:13px!important;white-space:nowrap}}
   .st-key-authbox{{margin-top:0}}
   [class*="st-key-grid-"] [data-testid="stHorizontalBlock"],[class*="st-key-tiles"] [data-testid="stHorizontalBlock"]{{flex-wrap:wrap!important;gap:12px!important}}
   [class*="st-key-grid-"] [data-testid="stColumn"],[class*="st-key-tiles"] [data-testid="stColumn"]{{flex:1 1 calc(50% - 6px)!important;min-width:calc(50% - 6px)!important;width:calc(50% - 6px)!important}}
   .se-body{{padding:10px 10px 14px}} .se-price{{font-size:17px}} .se-seller .se-time{{display:none}} .se-tape{{font-size:13px}}
   .se-sec span.se-hand{{display:none}} .se-sec-t{{font-size:1.3rem}}
-  .st-key-mnav{{display:block;position:fixed;left:0;right:0;bottom:0;z-index:1000;background:#fff;border-top:1px solid {LINE};
-    box-shadow:0 -4px 16px rgba(22,24,29,.06);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}}
+  /* thanh điều hướng nổi, nằm phía trên 2 nút của Streamlit Cloud ở đáy màn hình */
+  .st-key-mnav{{display:block;position:fixed;left:10px;right:10px;width:auto!important;bottom:calc(64px + env(safe-area-inset-bottom));z-index:1000;
+    background:#fff;border:1px solid {LINE};border-radius:18px;box-shadow:0 8px 28px rgba(22,24,29,.14);padding:5px 6px}}
   .st-key-mnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:4px!important}}
   .st-key-mnav [data-testid="stColumn"]{{flex:1 1 0!important;min-width:0!important;width:auto!important}}
   .st-key-mnav .stButton button{{border:0!important;box-shadow:none!important;background:transparent;padding:4px 0;min-height:50px;width:100%}}
   .st-key-mnav .stButton button p{{font-size:11px!important;white-space:nowrap}}
+  .st-key-mnav .stButton{{width:100%!important}} .st-key-mnav .stButton button{{justify-content:center!important;width:100%!important}}
+  .st-key-mnav [data-testid="stColumn"] > div{{width:100%}}
   .st-key-mnav-post button{{background:{HL}!important;border-radius:14px!important}}
 }}
 </style>""", unsafe_allow_html=True)
@@ -540,7 +557,7 @@ def card(p, prefix, favs, matches, actions=False):
             if c1.button("Xem", key=f"{prefix}v{p['id']}", width="stretch"):
                 go("detail", post_id=p["id"])
             if p["status"] == "open":
-                if c2.button("Đã xong", key=f"{prefix}c{p['id']}", width="stretch"):
+                if c2.button("Xong", key=f"{prefix}c{p['id']}", width="stretch", help="Đánh dấu đã giao dịch xong"):
                     W.set_post_status(p["id"], ss.user["id"], "closed"); st.rerun()
             elif c2.button("Mở lại", key=f"{prefix}o{p['id']}", width="stretch"):
                 W.set_post_status(p["id"], ss.user["id"], "open"); st.rerun()
@@ -858,7 +875,7 @@ def page_settings():
         go("profile", profile_id=u["id"])
     _, mid, _ = st.columns([1, 2.2, 1])
     with mid, st.container(key="setbox"):
-        st.markdown('<h2 style="font-weight:800;margin:0 0 2px;font-size:1.9rem">Chỉnh sửa <span class="hl">hồ sơ</span></h2>'
+        st.markdown('<h2 style="font-weight:800;margin:0 0 2px;font-size:1.9rem">Chỉnh sửa hồ sơ</h2>'
                     f'<div style="color:{MUTED};margin-bottom:8px">Cập nhật thông tin để bạn cùng trường dễ liên hệ.</div>',
                     unsafe_allow_html=True)
         if ss.get("flash"):
