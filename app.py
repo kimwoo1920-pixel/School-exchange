@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 import db
 from avatar_editor import avatar_editor
+import browser_session as bsess
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 st.set_page_config(page_title="School Exchange", page_icon=os.path.join(BASE, "static/brand/favicon.png"),
@@ -325,6 +326,7 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .se-mobile-only{{display:none}}
 .st-key-authbox [data-testid="stElementContainer"]:has(.se-mobile-only){{display:none}}
 .st-key-cookiejar{{display:none}}
+.se-boot{{min-height:60vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:{MUTED};font-size:18px}}
 @media (hover:none){{
   [class*="st-key-card-"]:hover,[class*="st-key-tile-"]:hover{{transform:none!important;box-shadow:{SH}!important}}
   .stButton button:hover,.stFormSubmitButton button:hover{{transform:none!important}}
@@ -371,15 +373,38 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 # ====================================================================== TRẠNG THÁI & ĐĂNG NHẬP
 ss = st.session_state
 for k, v in {"user": None, "token": None, "page": "home", "post_id": None, "chat": None, "cat": None,
-             "profile_id": None, "q": "", "logged_out": False, "cookie_js": None, "flash": None}.items():
+             "profile_id": None, "q": "", "logged_out": False, "cookie_op": None, "flash": None,
+             "cookie_checked": False}.items():
     ss.setdefault(k, v)
 
-# Tự đăng nhập lại nếu trình duyệt còn cookie "ghi nhớ đăng nhập"
+# Tự đăng nhập lại nếu trình duyệt còn "phiếu ghi nhớ đăng nhập"
+# Bước 1: thử đọc cookie phía máy chủ (chạy được khi chạy trên máy).
+# Bước 2: trên Streamlit Community Cloud cookie bị lọc mất → nhờ trình duyệt tự đọc rồi gửi lên.
 if ss.user is None and not ss.logged_out:
-    tok = st.context.cookies.get(COOKIE)
+    tok = None
+    if os.environ.get("SE_NO_CONTEXT_COOKIES") != "1":
+        try:
+            tok = st.context.cookies.get(COOKIE)
+        except Exception:
+            tok = None
     u = db.user_from_session(tok)
     if u:
         ss.user, ss.token = u, tok
+    elif not ss.cookie_checked:
+        browser_tok = bsess.read_token()
+        if browser_tok is None:                  # trình duyệt chưa trả lời → màn hình chờ rất ngắn
+            st.markdown(f'<div class="se-boot">{logo_html(48)}<div class="se-hand">đang mở trang…</div></div>',
+                        unsafe_allow_html=True)
+            _, mid, _ = st.columns([1, 1, 1])
+            if mid.button("Mở trang đăng nhập", type="tertiary", width="stretch"):
+                ss.cookie_checked = True
+                st.rerun()
+            st.stop()
+        ss.cookie_checked = True
+        u = db.user_from_session(browser_tok)
+        if u:
+            ss.user, ss.token = u, browser_tok
+        st.rerun()
 
 
 def go(page, **kw):
@@ -393,7 +418,7 @@ def sign_in(user, remember=True):
     ss.user, ss.logged_out = user, False
     if remember:
         ss.token = db.create_session(user["id"])
-        ss.cookie_js = f"document.cookie='{COOKIE}={ss.token}; path=/; max-age={REMEMBER_DAYS * 86400}; SameSite=Lax';"
+        ss.cookie_op = ("set", ss.token)
     go("home", cat=None)
 
 
@@ -401,16 +426,21 @@ def sign_out():
     if ss.token:
         db.delete_session(ss.token)
     ss.user, ss.token, ss.logged_out = None, None, True
-    ss.cookie_js = f"document.cookie='{COOKIE}=; path=/; max-age=0; SameSite=Lax';"
+    ss.cookie_op = ("clear", None)
     st.rerun()
 
 
 def flush_cookie():
-    """Ghi/xóa cookie trên trình duyệt (chạy một đoạn JS nhỏ, ẩn)."""
-    if ss.cookie_js:
+    """Ghi / xóa phiếu ghi nhớ đăng nhập trên trình duyệt (ẩn)."""
+    if ss.cookie_op:
+        op, token = ss.cookie_op
         with st.container(key="cookiejar"):
-            st.iframe(f"<script>{ss.cookie_js}</script>", height=1)
-        ss.cookie_js = None
+            if op == "set":
+                bsess.write_token(token, REMEMBER_DAYS, key=f"se_write_{token[:10]}")
+            else:
+                bsess.clear_token(key=f"se_clear_{ss.get('clear_n', 0)}")
+                ss.clear_n = ss.get("clear_n", 0) + 1
+        ss.cookie_op = None
 
 
 # ====================================================================== TIỆN ÍCH
