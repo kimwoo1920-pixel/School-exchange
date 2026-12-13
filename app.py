@@ -12,7 +12,7 @@ import re
 from datetime import datetime
 
 import streamlit as st
-from PIL import Image
+from PIL import Image, ImageOps
 
 import db
 
@@ -92,6 +92,7 @@ class W:
     toggle_favorite = staticmethod(_write(db.toggle_favorite))
     update_profile = staticmethod(_write(db.update_profile))
     change_password = staticmethod(_write(db.change_password))
+    set_avatar = staticmethod(_write(db.set_avatar))
 
 # ====================================================================== BẢNG MÀU & DANH MỤC
 INK, PAPER, PRIMARY, HL, CORAL, MUTED = "#16181D", "#FFFBF1", "#0B6E5F", "#FFE45C", "#FF6B4A", "#5E646E"
@@ -201,6 +202,8 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .st-key-hdr [data-testid="stTextInput"] input{{border-radius:999px;background:{PAPER};height:44px;padding-left:18px}}
 .st-key-hdr [data-testid="stTextInput"] > div > div{{border-radius:999px}}
 .st-key-hdr .stButton button{{height:44px;border-radius:999px;white-space:nowrap}}
+.st-key-hdr-chat-on button,.st-key-hdr-me-on button{{background:#FFF1B8!important;border-color:#EBCB5A!important;font-weight:800}}
+.st-key-hdr-post-on button{{box-shadow:0 0 0 3px #FFE07A!important}}
 /* ---------- thanh danh mục ---------- */
 .st-key-catnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;overflow-x:auto;gap:8px;scrollbar-width:none;padding:4px 2px 8px}}
 .st-key-catnav [data-testid="stColumn"]{{flex:0 0 auto!important;width:auto!important;min-width:0!important}}
@@ -278,6 +281,8 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .se-photo img{{width:100%;height:100%;object-fit:contain;background:#fff}}
 .st-key-buybox,.st-key-sellerbox,.st-key-profilebox{{background:#fff;border:1px solid {LINE};border-radius:18px;box-shadow:{SH};padding:20px 22px}}
 .st-key-sellerbox{{margin-top:14px}}
+.se-avbox{{display:flex;align-items:center;gap:18px;padding:14px;margin:4px 0 12px;border:1px dashed {LINE2};border-radius:16px;background:{PAPER}}}
+.se-avbox b{{display:block;font-size:16px;color:{INK}}} .se-avbox span{{display:block;color:{MUTED};font-size:13.5px;margin-top:2px}}
 .se-bigprice{{font-family:{HEAD};font-size:32px;font-weight:800;letter-spacing:-.03em;color:{INK}}}
 .se-chip{{display:inline-block;color:#fff;font-family:"Pangolin",cursive;font-size:15px;padding:2px 12px;border-radius:8px;transform:rotate(-2deg)}}
 .se-attr{{display:grid;grid-template-columns:120px 1fr;row-gap:9px;font-size:14px;margin:14px 0 4px;padding-top:14px;border-top:1px solid {LINE}}}
@@ -352,7 +357,9 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   .st-key-mnav .stButton button p{{font-size:11px!important;white-space:nowrap}}
   .st-key-mnav .stButton{{width:100%!important}} .st-key-mnav .stButton button{{justify-content:center!important;width:100%!important}}
   .st-key-mnav [data-testid="stColumn"] > div{{width:100%}}
-  .st-key-mnav-post button{{background:{HL}!important;border-radius:14px!important}}
+  [class*="st-key-mnav-"][class*="-on"] button{{background:#FFF1B8!important;border-radius:14px!important}}
+  [class*="st-key-mnav-"][class*="-on"] button p,[class*="st-key-mnav-"][class*="-on"] button span{{color:{INK}!important;font-weight:800!important}}
+  [class*="st-key-mnav-"][class*="-off"] button p,[class*="st-key-mnav-"][class*="-off"] button span{{color:{MUTED}!important}}
 }}
 </style>""", unsafe_allow_html=True)
 
@@ -443,7 +450,13 @@ def ago(ts):
     return d.strftime("%d/%m/%Y")
 
 
-def avatar(name, size=28):
+def avatar(name, size=28, img=None):
+    """Ảnh đại diện: nếu người dùng đã tải ảnh lên thì dùng ảnh đó,
+    chưa có thì dùng avatar chữ cái do app tự tạo (chữ cái đầu của tên + màu theo tên)."""
+    if img:
+        data = base64.b64encode(bytes(img)).decode()
+        return (f'<img class="se-av" src="data:image/jpeg;base64,{data}" '
+                f'style="width:{size}px;height:{size}px;object-fit:cover"/>')
     name = (name or "?").strip() or "?"
     color = AVATAR_COLORS[sum(map(ord, name)) % len(AVATAR_COLORS)]
     return (f'<span class="se-av" style="width:{size}px;height:{size}px;background:{color};'
@@ -470,8 +483,17 @@ def ensure_thumb(post_id):
     return t
 
 
+def process_avatar(file, size=200):
+    """Ảnh đại diện: xoay đúng chiều, cắt vuông ở giữa, thu nhỏ còn ~10 KB."""
+    img = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
+    img = ImageOps.fit(img, (size, size), method=Image.LANCZOS, centering=(0.5, 0.4))
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
 def compress_image(file):
-    img = Image.open(file).convert("RGB")
+    img = ImageOps.exif_transpose(Image.open(file)).convert("RGB")      # ảnh điện thoại: xoay đúng chiều
     img.thumbnail((1000, 1000))
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=82)
@@ -543,7 +565,7 @@ def card(p, prefix, favs, matches, actions=False):
 
     bits = [x for x in (p["grade"] if p["grade"] != "Không áp dụng" else "",
                         p["condition"] if p["category"] != "lost_found" else "", p["item_type"]) if x]
-    seller = (f'<div class="se-seller">{avatar(p["full_name"], 22)}<span>{esc(p["full_name"].split()[-1])}'
+    seller = (f'<div class="se-seller">{avatar(p["full_name"], 22, p.get("avatar"))}<span>{esc(p["full_name"].split()[-1])}'
               f'{" · " + esc(p["class_name"]) if p["class_name"] else ""}</span>'
               f'<span class="se-time">{ago(p["created_at"])}</span></div>')
     ph = "" if p.get("has_image") else " ph"
@@ -666,11 +688,15 @@ def header():
                       placeholder="🔍  Tìm sách, Casio, áo đồng phục, đồ thực hành...")
         with c3, st.container(key="hdr-actions"):
             a1, a2, a3 = st.columns([1.15, 1, 1.15], gap="small")
-            if a1.button(f"Tin nhắn{f' ({unread})' if unread else ''}", icon=":material/chat_bubble:", width="stretch"):
+            cur = active_tab()
+            if a1.button(f"Tin nhắn{f' ({unread})' if unread else ''}", icon=":material/chat_bubble:", width="stretch",
+                         key=f"hdr-chat-{'on' if cur == 'chat' else 'off'}"):
                 go("inbox")
-            if a2.button(ss.user["full_name"].split()[-1], icon=":material/person:", width="stretch"):
+            if a2.button(ss.user["full_name"].split()[-1], icon=":material/person:", width="stretch",
+                         key=f"hdr-me-{'on' if cur == 'me' else 'off'}"):
                 go("profile", profile_id=ss.user["id"])
-            if a3.button("Đăng tin", type="primary", icon=":material/add:", width="stretch"):
+            if a3.button("Đăng tin", type="primary", icon=":material/add:", width="stretch",
+                         key=f"hdr-post-{'on' if cur == 'post' else 'off'}"):
                 go("new")
 
     with st.container(key="catnav"):
@@ -683,17 +709,32 @@ def header():
                 go("cat", cat=k)
 
 
+def active_tab():
+    """Trang đang mở thuộc nút nào → nút đó sáng lên."""
+    if ss.page in ("home", "cat", "search"):
+        return "home"
+    if ss.page == "new":
+        return "post"
+    if ss.page == "inbox":
+        return "chat"
+    if ss.page == "settings" or (ss.page == "profile" and ss.profile_id == ss.user["id"]):
+        return "me"
+    return None
+
+
 def mobile_nav():
     unread = Q.unread_count(ss.user["id"])
+    cur = active_tab()
+    k = lambda name: f"mnav-{name}-{'on' if cur == name else 'off'}"
     with st.container(key="mnav"):
         c = st.columns(4, gap=None)
-        if c[0].button("Trang chủ", icon=":material/home:", key="mnav-home"):
+        if c[0].button("Trang chủ", icon=":material/home:", key=k("home")):
             go("home", cat=None)
-        if c[1].button("Đăng tin", icon=":material/add_circle:", key="mnav-post"):
+        if c[1].button("Đăng tin", icon=":material/add_circle:", key=k("post")):
             go("new")
-        if c[2].button(f"Tin nhắn{f' {unread}' if unread else ''}", icon=":material/chat_bubble:", key="mnav-chat"):
+        if c[2].button(f"Tin nhắn{f' {unread}' if unread else ''}", icon=":material/chat_bubble:", key=k("chat")):
             go("inbox")
-        if c[3].button("Tôi", icon=":material/person:", key="mnav-me"):
+        if c[3].button("Tôi", icon=":material/person:", key=k("me")):
             go("profile", profile_id=ss.user["id"])
 
 
@@ -816,7 +857,7 @@ def page_detail():
         with st.container(key="sellerbox"):
             s = Q.user_stats(p["user_id"])
             phone = f' · ☎ {esc(p["phone"])}' if p["phone"] and ss.user["id"] != p["user_id"] else ""
-            st.markdown(f'<div class="se-sellerrow">{avatar(p["full_name"], 46)}<div><b>{esc(p["full_name"])}</b>'
+            st.markdown(f'<div class="se-sellerrow">{avatar(p["full_name"], 46, p.get("avatar"))}<div><b>{esc(p["full_name"])}</b>'
                         f'<small>{("Lớp " + esc(p["class_name"]) + " · ") if p["class_name"] else ""}{s["done"]} giao dịch đã xong{phone}</small></div></div>',
                         unsafe_allow_html=True)
             if st.button("Xem hồ sơ", type="tertiary", icon=":material/arrow_forward:"):
@@ -845,7 +886,7 @@ def page_profile():
     sid = f' · MSHS {esc(u["student_id"])}' if me and u.get("student_id") else ""
     with st.container(key="profilebox"):
         c1, c2 = st.columns([5, 1.5], vertical_alignment="center")
-        c1.markdown(f'<div class="se-profile">{avatar(u["full_name"], 84)}<div><h2>{esc(u["full_name"])}</h2>'
+        c1.markdown(f'<div class="se-profile">{avatar(u["full_name"], 84, u.get("avatar"))}<div><h2>{esc(u["full_name"])}</h2>'
                     f'<p>{("Lớp " + esc(u["class_name"]) + " · ") if u["class_name"] else ""}Tham gia {joined[1]}/{joined[0]}{sid}</p>'
                     f'<div class="se-pstats"><div><b>{s["open"]}</b><span>tin đang đăng</span></div>'
                     f'<div><b>{s["done"]}</b><span>giao dịch đã xong</span></div></div></div></div>', unsafe_allow_html=True)
@@ -881,7 +922,31 @@ def page_settings():
         if ss.get("flash"):
             st.success(ss.flash)
             ss.flash = None
-        t1, t2 = st.tabs(["Thông tin cá nhân", "Đổi mật khẩu"])
+        t1, t_av, t2 = st.tabs(["Thông tin cá nhân", "Ảnh đại diện", "Đổi mật khẩu"])
+        with t_av:
+            has_photo = bool(u.get("avatar"))
+            preview_slot = st.empty()                      # khung xem trước nằm TRÊN ô chọn ảnh
+            photo = st.file_uploader("Chọn ảnh mới (JPG, PNG, tối đa 5 MB)", type=["jpg", "jpeg", "png", "webp"],
+                                     key=f"avatar_up_{ss.get('avatar_ver', 0)}")
+            preview = process_avatar(photo) if photo else None
+            note = ("Xem trước ảnh mới. Bấm “Lưu ảnh đại diện” để dùng ảnh này." if preview else
+                    "Đang dùng ảnh bạn tải lên." if has_photo else
+                    "Đang dùng ảnh mặc định (chữ cái đầu của tên). Tải ảnh lên nếu muốn đổi.")
+            preview_slot.markdown(f'<div class="se-avbox">{avatar(u["full_name"], 104, preview or u.get("avatar"))}'
+                        f'<div><b>{esc(u["full_name"])}</b><span>{note}</span></div></div>', unsafe_allow_html=True)
+            c1, c2 = st.columns(2)
+            if c1.button("Lưu ảnh đại diện", type="primary", width="stretch", disabled=not preview, key="avatar_save"):
+                W.set_avatar(u["id"], preview)
+                ss.user = db.get_user(u["id"])
+                ss.avatar_ver = ss.get("avatar_ver", 0) + 1          # làm trống ô chọn ảnh
+                ss.flash = "Đã cập nhật ảnh đại diện."
+                st.rerun()
+            if c2.button("Dùng ảnh mặc định", width="stretch", disabled=not has_photo, key="avatar_reset",
+                         help="Xóa ảnh đã tải lên, quay lại avatar chữ cái"):
+                W.set_avatar(u["id"], None)
+                ss.user = db.get_user(u["id"])
+                ss.flash = "Đã quay lại ảnh đại diện mặc định."
+                st.rerun()
         with t1, st.form("profile_form", border=False):
             st.text_input("Mã số học sinh", value=u.get("student_id") or "—", disabled=True,
                           help="Mã số học sinh dùng để đăng nhập nên không thể thay đổi. "
@@ -995,7 +1060,7 @@ def page_inbox():
         other_id, post_id = ss.chat
         other, post = Q.get_user(other_id), Q.get_post(post_id)
         h1, h2 = st.columns([4, 1], vertical_alignment="center")
-        h1.markdown(f'<div class="se-sellerrow">{avatar(other["full_name"], 40)}<div><b>{esc(other["full_name"])}</b>'
+        h1.markdown(f'<div class="se-sellerrow">{avatar(other["full_name"], 40, other.get("avatar"))}<div><b>{esc(other["full_name"])}</b>'
                     f'<small>về tin: {esc(post["title"]) if post else "(tin đã xóa)"}</small></div></div>', unsafe_allow_html=True)
         if post and h2.button("Xem tin", key="see_post"):
             go("detail", post_id=post_id)

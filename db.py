@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at TEXT NOT NULL);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb BYTEA;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar BYTEA;
 CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category, status);
 CREATE INDEX IF NOT EXISTS idx_msg_recv ON messages(receiver_id, is_read);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id) WHERE student_id IS NOT NULL AND student_id <> '';
@@ -220,6 +221,8 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN student_id TEXT")
         if "thumb" not in [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]:
             conn.execute("ALTER TABLE posts ADD COLUMN thumb BLOB")      # ảnh thu nhỏ cho thẻ tin
+        if "avatar" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
+            conn.execute("ALTER TABLE users ADD COLUMN avatar BLOB")     # ảnh đại diện tự tải lên
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id)"
                      " WHERE student_id IS NOT NULL AND student_id <> ''")
 
@@ -294,6 +297,12 @@ def update_profile(user_id, full_name, class_name, phone):
     return True, "Đã lưu thông tin."
 
 
+def set_avatar(user_id, image_bytes):
+    """Lưu ảnh đại diện (đã cắt vuông, thu nhỏ). Truyền None để quay lại avatar chữ cái mặc định."""
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET avatar=? WHERE id=?", (image_bytes, user_id))
+
+
 def change_password(user_id, old_password, new_password, keep_token=None):
     """Đổi mật khẩu: phải đúng mật khẩu cũ. Đăng xuất mọi thiết bị khác (giữ phiên hiện tại)."""
     if len(new_password) < 6:
@@ -332,7 +341,7 @@ LIST_COLS = """p.id, p.user_id, p.category, p.subtype, p.title, p.description, p
 def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=None,
                max_price=None, status="open", user_id=None):
     """Tìm kiếm có lọc. Tin nổi bật luôn lên đầu, sau đó là tin mới nhất."""
-    sql = f"""SELECT {LIST_COLS}, u.full_name, u.class_name FROM posts p
+    sql = f"""SELECT {LIST_COLS}, u.full_name, u.class_name, u.avatar FROM posts p
              JOIN users u ON u.id = p.user_id WHERE 1=1"""
     args = []
     if category:
@@ -359,7 +368,7 @@ def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=No
 
 def get_post(post_id):
     with get_conn() as conn:
-        row = conn.execute("""SELECT p.*, (p.image IS NOT NULL) AS has_image, u.full_name, u.class_name, u.phone FROM posts p
+        row = conn.execute("""SELECT p.*, (p.image IS NOT NULL) AS has_image, u.full_name, u.class_name, u.phone, u.avatar FROM posts p
                               JOIN users u ON u.id=p.user_id WHERE p.id=?""", (post_id,)).fetchone()
     return dict(row) if row else None
 
@@ -457,9 +466,10 @@ def list_conversations(user_id):
         rows = conn.execute(sql, (user_id,) * 4).fetchall()
         out = []
         for r in rows:
-            other = conn.execute("SELECT full_name FROM users WHERE id=?", (r["other_id"],)).fetchone()
+            other = conn.execute("SELECT full_name, avatar FROM users WHERE id=?", (r["other_id"],)).fetchone()
             post = conn.execute("SELECT title FROM posts WHERE id=?", (r["post_id"],)).fetchone()
             out.append({**dict(r), "other_name": other["full_name"] if other else "?",
+                        "other_avatar": other["avatar"] if other else None,
                         "post_title": post["title"] if post else "(tin đã xóa)"})
     return out
 
@@ -509,7 +519,7 @@ def favorite_counts():
 
 def list_favorites(user_id):
     with get_conn() as conn:
-        rows = conn.execute(f"""SELECT {LIST_COLS}, u.full_name, u.class_name FROM favorites f
+        rows = conn.execute(f"""SELECT {LIST_COLS}, u.full_name, u.class_name, u.avatar FROM favorites f
                                JOIN posts p ON p.id=f.post_id JOIN users u ON u.id=p.user_id
                                WHERE f.user_id=? ORDER BY f.created_at DESC""", (user_id,)).fetchall()
     return [dict(r) for r in rows]
