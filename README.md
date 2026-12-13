@@ -92,3 +92,11 @@ Luồng hoạt động: `app.py` hiển thị giao diện. Khi người dùng b�
   ```
 - Muốn chạy thử trên máy với Supabase: tạo file `.streamlit/secrets.toml` cùng nội dung trên (file này đã nằm trong `.gitignore`, không bị đẩy lên GitHub).
 - Gói miễn phí: 500 MB/project; project tạm dừng nếu 1 tuần không có hoạt động (vào Supabase bấm **Resume** để bật lại, dữ liệu vẫn còn).
+
+## I. Tốc độ & chỉnh sửa hồ sơ (bản v6)
+- Tạo bảng CSDL chỉ chạy 1 lần khi web khởi động; dữ liệu đọc được nhớ trong bộ nhớ đệm (cache) tối đa 10 phút,
+  mọi thao tác ghi (đăng tin, nhắn tin, lưu tin, sửa hồ sơ...) tự làm mới cache → luôn hiện dữ liệu mới.
+- Thẻ tin dùng ảnh thu nhỏ (cột `thumb`), ảnh gốc chỉ tải ở trang chi tiết. Tin cũ tự tạo ảnh thu nhỏ khi hiển thị lần đầu.
+- Trang cá nhân → **Chỉnh sửa hồ sơ**: sửa họ tên, lớp, SĐT; đổi mật khẩu (cần mật khẩu hiện tại, đổi xong đăng xuất thiết bị khác).
+  Mã số học sinh bị khóa, không sửa được.
+- Muốn chỉnh thời gian nhớ cache: sửa `CACHE_TTL` đầu file `app.py`.

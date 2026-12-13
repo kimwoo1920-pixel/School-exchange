@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb BYTEA;
 CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category, status);
 CREATE INDEX IF NOT EXISTS idx_msg_recv ON messages(receiver_id, is_read);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id) WHERE student_id IS NOT NULL AND student_id <> '';
@@ -217,6 +218,8 @@ def init_db():
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
         if "student_id" not in cols:
             conn.execute("ALTER TABLE users ADD COLUMN student_id TEXT")
+        if "thumb" not in [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]:
+            conn.execute("ALTER TABLE posts ADD COLUMN thumb BLOB")      # ảnh thu nhỏ cho thẻ tin
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id)"
                      " WHERE student_id IS NOT NULL AND student_id <> ''")
 
@@ -276,24 +279,60 @@ def get_user(user_id):
     return dict(row) if row else None
 
 
+def update_profile(user_id, full_name, class_name, phone):
+    """Sửa họ tên, lớp, SĐT. Mã số học sinh KHÔNG được sửa."""
+    full_name, class_name, phone = full_name.strip(), class_name.strip(), phone.strip()
+    if len(full_name) < 2:
+        return False, "Họ tên quá ngắn."
+    if not class_name:
+        return False, "Vui lòng nhập lớp."
+    if phone and not phone.replace(" ", "").replace(".", "").replace("+", "").isdigit():
+        return False, "Số điện thoại chỉ gồm chữ số."
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET full_name=?, class_name=?, phone=? WHERE id=?",
+                     (full_name, class_name, phone, user_id))
+    return True, "Đã lưu thông tin."
+
+
+def change_password(user_id, old_password, new_password, keep_token=None):
+    """Đổi mật khẩu: phải đúng mật khẩu cũ. Đăng xuất mọi thiết bị khác (giữ phiên hiện tại)."""
+    if len(new_password) < 6:
+        return False, "Mật khẩu mới cần ít nhất 6 ký tự."
+    with get_conn() as conn:
+        row = conn.execute("SELECT password_hash FROM users WHERE id=?", (user_id,)).fetchone()
+        if not row or not _check_password(old_password, row["password_hash"]):
+            return False, "Mật khẩu hiện tại không đúng."
+        if _check_password(new_password, row["password_hash"]):
+            return False, "Mật khẩu mới phải khác mật khẩu cũ."
+        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (_hash_password(new_password), user_id))
+        conn.execute("DELETE FROM sessions WHERE user_id=? AND token<>?", (user_id, keep_token or ""))
+    return True, "Đã đổi mật khẩu. Các thiết bị khác đã được đăng xuất."
+
+
 # ---------------------------------------------------------------- tin đăng
 def create_post(user_id, category, subtype, title, description="", item_type="",
                 grade="", condition="", price=0, rent_unit=None, want_item=None,
-                location="", image=None):
+                location="", image=None, thumb=None):
     with get_conn() as conn:
         cur = conn.execute(
             """INSERT INTO posts (user_id, category, subtype, title, description, item_type,
-               grade, condition, price, rent_unit, want_item, location, image, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
+               grade, condition, price, rent_unit, want_item, location, image, thumb, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
             (user_id, category, subtype, title.strip(), description.strip(), item_type, grade,
-             condition, int(price or 0), rent_unit, want_item, location.strip(), image, _now()))
+             condition, int(price or 0), rent_unit, want_item, location.strip(), image, thumb, _now()))
         return cur.fetchone()["id"]
+
+
+# Cột dùng cho danh sách tin: lấy ảnh thu nhỏ (thumb), KHÔNG lấy ảnh gốc (image) cho nhẹ
+LIST_COLS = """p.id, p.user_id, p.category, p.subtype, p.title, p.description, p.item_type, p.grade,
+    p.condition, p.price, p.rent_unit, p.want_item, p.location, p.status, p.featured, p.created_at,
+    p.thumb, (p.image IS NOT NULL) AS has_image"""
 
 
 def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=None,
                max_price=None, status="open", user_id=None):
     """Tìm kiếm có lọc. Tin nổi bật luôn lên đầu, sau đó là tin mới nhất."""
-    sql = """SELECT p.*, u.full_name, u.class_name FROM posts p
+    sql = f"""SELECT {LIST_COLS}, u.full_name, u.class_name FROM posts p
              JOIN users u ON u.id = p.user_id WHERE 1=1"""
     args = []
     if category:
@@ -320,9 +359,21 @@ def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=No
 
 def get_post(post_id):
     with get_conn() as conn:
-        row = conn.execute("""SELECT p.*, u.full_name, u.class_name, u.phone FROM posts p
+        row = conn.execute("""SELECT p.*, (p.image IS NOT NULL) AS has_image, u.full_name, u.class_name, u.phone FROM posts p
                               JOIN users u ON u.id=p.user_id WHERE p.id=?""", (post_id,)).fetchone()
     return dict(row) if row else None
+
+
+def get_image(post_id):
+    """Ảnh gốc của 1 tin (chỉ dùng khi cần tạo ảnh thu nhỏ cho tin cũ)."""
+    with get_conn() as conn:
+        row = conn.execute("SELECT image FROM posts WHERE id=?", (post_id,)).fetchone()
+    return bytes(row["image"]) if row and row["image"] else None
+
+
+def set_thumb(post_id, thumb):
+    with get_conn() as conn:
+        conn.execute("UPDATE posts SET thumb=? WHERE id=?", (thumb, post_id))
 
 
 def set_post_status(post_id, user_id, status):
@@ -458,7 +509,7 @@ def favorite_counts():
 
 def list_favorites(user_id):
     with get_conn() as conn:
-        rows = conn.execute("""SELECT p.*, u.full_name, u.class_name FROM favorites f
+        rows = conn.execute(f"""SELECT {LIST_COLS}, u.full_name, u.class_name FROM favorites f
                                JOIN posts p ON p.id=f.post_id JOIN users u ON u.id=p.user_id
                                WHERE f.user_id=? ORDER BY f.created_at DESC""", (user_id,)).fetchall()
     return [dict(r) for r in rows]
