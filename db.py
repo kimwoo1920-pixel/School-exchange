@@ -140,6 +140,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar BYTEA;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_lg BYTEA;
 CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category, status);
 CREATE INDEX IF NOT EXISTS idx_msg_recv ON messages(receiver_id, is_read);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id) WHERE student_id IS NOT NULL AND student_id <> '';
@@ -221,8 +222,11 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN student_id TEXT")
         if "thumb" not in [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]:
             conn.execute("ALTER TABLE posts ADD COLUMN thumb BLOB")      # ảnh thu nhỏ cho thẻ tin
-        if "avatar" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
-            conn.execute("ALTER TABLE users ADD COLUMN avatar BLOB")     # ảnh đại diện tự tải lên
+        ucols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+        if "avatar" not in ucols:
+            conn.execute("ALTER TABLE users ADD COLUMN avatar BLOB")     # ảnh đại diện nhỏ (thẻ tin, danh sách)
+        if "avatar_lg" not in ucols:
+            conn.execute("ALTER TABLE users ADD COLUMN avatar_lg BLOB")  # ảnh đại diện lớn (khi bấm "Xem ảnh đại diện")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id)"
                      " WHERE student_id IS NOT NULL AND student_id <> ''")
 
@@ -297,10 +301,11 @@ def update_profile(user_id, full_name, class_name, phone):
     return True, "Đã lưu thông tin."
 
 
-def set_avatar(user_id, image_bytes):
-    """Lưu ảnh đại diện (đã cắt vuông, thu nhỏ). Truyền None để quay lại avatar chữ cái mặc định."""
+def set_avatar(user_id, image_bytes, large_bytes=None):
+    """Lưu ảnh đại diện: bản nhỏ (thẻ tin, danh sách) + bản lớn (xem ảnh).
+    Truyền None để quay lại avatar chữ cái mặc định."""
     with get_conn() as conn:
-        conn.execute("UPDATE users SET avatar=? WHERE id=?", (image_bytes, user_id))
+        conn.execute("UPDATE users SET avatar=?, avatar_lg=? WHERE id=?", (image_bytes, large_bytes, user_id))
 
 
 def change_password(user_id, old_password, new_password, keep_token=None):

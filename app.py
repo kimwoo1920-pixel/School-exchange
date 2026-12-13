@@ -12,9 +12,10 @@ import re
 from datetime import datetime
 
 import streamlit as st
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 import db
+from avatar_editor import avatar_editor
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 st.set_page_config(page_title="School Exchange", page_icon=os.path.join(BASE, "static/brand/favicon.png"),
@@ -282,6 +283,10 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .st-key-buybox,.st-key-sellerbox,.st-key-profilebox{{background:#fff;border:1px solid {LINE};border-radius:18px;box-shadow:{SH};padding:20px 22px}}
 .st-key-sellerbox{{margin-top:14px}}
 .se-avbox{{display:flex;align-items:center;gap:18px;padding:14px;margin:4px 0 12px;border:1px dashed {LINE2};border-radius:16px;background:{PAPER}}}
+.se-avhint{{color:{MUTED};font-size:14px;line-height:1.5;margin:6px 0 14px;text-align:center}}
+.se-avhint b{{color:{INK}}}
+.st-key-avtab{{padding:10px 0 6px}}
+.se-avnote{{text-align:center;color:{MUTED};font-size:13px;margin:10px 0 4px}}
 .se-avbox b{{display:block;font-size:16px;color:{INK}}} .se-avbox span{{display:block;color:{MUTED};font-size:13.5px;margin-top:2px}}
 .se-bigprice{{font-family:{HEAD};font-size:32px;font-weight:800;letter-spacing:-.03em;color:{INK}}}
 .se-chip{{display:inline-block;color:#fff;font-family:"Pangolin",cursive;font-size:15px;padding:2px 12px;border-radius:8px;transform:rotate(-2deg)}}
@@ -483,13 +488,44 @@ def ensure_thumb(post_id):
     return t
 
 
-def process_avatar(file, size=200):
-    """Ảnh đại diện: xoay đúng chiều, cắt vuông ở giữa, thu nhỏ còn ~10 KB."""
-    img = ImageOps.exif_transpose(Image.open(file)).convert("RGB")
-    img = ImageOps.fit(img, (size, size), method=Image.LANCZOS, centering=(0.5, 0.4))
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=85)
-    return buf.getvalue()
+def avatar_letter_color(name):
+    name = (name or "?").strip() or "?"
+    return esc(name.split()[-1][0].upper()), AVATAR_COLORS[sum(map(ord, name)) % len(AVATAR_COLORS)]
+
+
+def _uri(b):
+    return f"data:image/jpeg;base64,{base64.b64encode(bytes(b)).decode()}" if b else None
+
+
+def avatar_widget(u, size, key):
+    """Ảnh đại diện kiểu Facebook. Của mình: chạm để Xem / Chọn ảnh / Dùng ảnh mặc định.
+    Của người khác: chạm để xem ảnh lớn."""
+    letter, color = avatar_letter_color(u["full_name"])
+    editable = ss.user["id"] == u["id"]
+    action, payload = avatar_editor(key=f"{key}_{u['id']}_{ss.get('avatar_ver', 0)}", size=size, letter=letter,
+                                    color=color, name=u["full_name"], img_uri=_uri(u.get("avatar")),
+                                    big_uri=_uri(u.get("avatar_lg")), editable=editable)
+    if not editable or not action:
+        return
+    if action == "saved":
+        try:
+            raw = base64.b64decode(payload.split(",", 1)[1])
+            if len(raw) > 4_000_000:
+                raise ValueError("ảnh quá lớn")
+            img = ImageOps.fit(Image.open(io.BytesIO(raw)).convert("RGB"), (480, 480), method=Image.LANCZOS)
+            large, small = io.BytesIO(), io.BytesIO()
+            img.save(large, format="JPEG", quality=85)
+            img.resize((160, 160), Image.LANCZOS).save(small, format="JPEG", quality=85)
+            W.set_avatar(u["id"], small.getvalue(), large.getvalue())
+            ss.toast = "Đã cập nhật ảnh đại diện."
+        except Exception:
+            ss.toast = "Không lưu được ảnh này, bạn thử ảnh khác nhé."
+    else:
+        W.set_avatar(u["id"], None, None)
+        ss.toast = "Đã quay lại ảnh đại diện mặc định."
+    ss.user = db.get_user(u["id"])
+    ss.avatar_ver = ss.get("avatar_ver", 0) + 1
+    st.rerun()
 
 
 def compress_image(file):
@@ -885,8 +921,10 @@ def page_profile():
     joined = u["created_at"][:7].split("-")
     sid = f' · MSHS {esc(u["student_id"])}' if me and u.get("student_id") else ""
     with st.container(key="profilebox"):
-        c1, c2 = st.columns([5, 1.5], vertical_alignment="center")
-        c1.markdown(f'<div class="se-profile">{avatar(u["full_name"], 84, u.get("avatar"))}<div><h2>{esc(u["full_name"])}</h2>'
+        c0, c1, c2 = st.columns([1.15, 4, 1.5], vertical_alignment="center")
+        with c0:
+            avatar_widget(u, 96, "pav")
+        c1.markdown(f'<div class="se-profile"><div><h2>{esc(u["full_name"])}</h2>'
                     f'<p>{("Lớp " + esc(u["class_name"]) + " · ") if u["class_name"] else ""}Tham gia {joined[1]}/{joined[0]}{sid}</p>'
                     f'<div class="se-pstats"><div><b>{s["open"]}</b><span>tin đang đăng</span></div>'
                     f'<div><b>{s["done"]}</b><span>giao dịch đã xong</span></div></div></div></div>', unsafe_allow_html=True)
@@ -924,29 +962,12 @@ def page_settings():
             ss.flash = None
         t1, t_av, t2 = st.tabs(["Thông tin cá nhân", "Ảnh đại diện", "Đổi mật khẩu"])
         with t_av:
-            has_photo = bool(u.get("avatar"))
-            preview_slot = st.empty()                      # khung xem trước nằm TRÊN ô chọn ảnh
-            photo = st.file_uploader("Chọn ảnh mới (JPG, PNG, tối đa 5 MB)", type=["jpg", "jpeg", "png", "webp"],
-                                     key=f"avatar_up_{ss.get('avatar_ver', 0)}")
-            preview = process_avatar(photo) if photo else None
-            note = ("Xem trước ảnh mới. Bấm “Lưu ảnh đại diện” để dùng ảnh này." if preview else
-                    "Đang dùng ảnh bạn tải lên." if has_photo else
-                    "Đang dùng ảnh mặc định (chữ cái đầu của tên). Tải ảnh lên nếu muốn đổi.")
-            preview_slot.markdown(f'<div class="se-avbox">{avatar(u["full_name"], 104, preview or u.get("avatar"))}'
-                        f'<div><b>{esc(u["full_name"])}</b><span>{note}</span></div></div>', unsafe_allow_html=True)
-            c1, c2 = st.columns(2)
-            if c1.button("Lưu ảnh đại diện", type="primary", width="stretch", disabled=not preview, key="avatar_save"):
-                W.set_avatar(u["id"], preview)
-                ss.user = db.get_user(u["id"])
-                ss.avatar_ver = ss.get("avatar_ver", 0) + 1          # làm trống ô chọn ảnh
-                ss.flash = "Đã cập nhật ảnh đại diện."
-                st.rerun()
-            if c2.button("Dùng ảnh mặc định", width="stretch", disabled=not has_photo, key="avatar_reset",
-                         help="Xóa ảnh đã tải lên, quay lại avatar chữ cái"):
-                W.set_avatar(u["id"], None)
-                ss.user = db.get_user(u["id"])
-                ss.flash = "Đã quay lại ảnh đại diện mặc định."
-                st.rerun()
+            st.markdown('<div class="se-avhint">Chạm vào ảnh để <b>xem</b> hoặc <b>chọn ảnh đại diện mới</b>.<br/>'
+                        'Bạn có thể kéo để di chuyển và chụm 2 ngón để phóng to trước khi lưu.</div>', unsafe_allow_html=True)
+            with st.container(key="avtab"):
+                avatar_widget(u, 132, "sav")
+            st.markdown(f'<div class="se-avnote">{"Đang dùng ảnh bạn tải lên." if u.get("avatar") else "Đang dùng ảnh mặc định (chữ cái đầu của tên)."}</div>',
+                        unsafe_allow_html=True)
         with t1, st.form("profile_form", border=False):
             st.text_input("Mã số học sinh", value=u.get("student_id") or "—", disabled=True,
                           help="Mã số học sinh dùng để đăng nhập nên không thể thay đổi. "
@@ -982,7 +1003,7 @@ def page_settings():
 def page_new():
     _, mid, _ = st.columns([1, 2.4, 1])
     with mid, st.container(key="newbox"):
-        st.markdown('<h2 style="font-weight:800;margin:0 0 2px;font-size:2rem">Đăng tin <span class="hl">mới</span></h2>'
+        st.markdown('<h2 style="font-weight:800;margin:0 0 2px;font-size:2rem">Đăng tin mới</h2>'
                     '<div class="se-hand" style="color:#5E646E;font-size:17px;margin-bottom:10px">chỉ mất 1 phút thôi!</div>',
                     unsafe_allow_html=True)
         cat = st.pills("1. Bạn muốn làm gì?", list(CAT.keys()), default=ss.get("cat") or "buy_sell",
@@ -1087,6 +1108,9 @@ if not ss.user:                     # Bắt đăng nhập / đăng ký ngay khi 
     flush_cookie()
     st.stop()
 
+if ss.get("toast"):
+    st.toast(ss.toast, icon="✅")
+    ss.toast = None
 header()
 PAGES.get(ss.page, page_home)()
 mobile_nav()
