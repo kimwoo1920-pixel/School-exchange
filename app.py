@@ -120,7 +120,7 @@ CAT = {
     "rent":       dict(vi="Cho thuê", en="Rent", color="#2F7BF5", soft="#DCEAFF",
                        icon="calendar", desc="Thuê ngắn ngày đồ thực hành, dùng xong trả."),
     "free":       dict(vi="Cho tặng", en="Free Giving", color="#16A37B", soft="#D3F4E7",
-                       icon="gift", desc="Tặng lại đồ còn tốt cho khóa sau. Lan tỏa yêu thương."),
+                       icon="gift", desc="Tặng lại đồ còn tốt. Lan tỏa yêu thương."),
 }
 ITEM_ICON = {"Sách giáo khoa": "book", "Sách tham khảo": "book_open", "Tài liệu / Đề thi": "file",
              "Máy tính cầm tay": "calc", "Dụng cụ học tập": "pencil", "Dụng cụ thực hành": "flask",
@@ -209,7 +209,18 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .st-key-hdr .stButton button{{height:44px;border-radius:999px;white-space:nowrap}}
 .st-key-hdr-chat-on button,.st-key-hdr-me-on button{{background:#FFF1B8!important;border-color:#EBCB5A!important;font-weight:800}}
 .st-key-hdr-post-on button{{box-shadow:0 0 0 3px #FFE07A!important}}
-/* ---------- thanh danh mục ---------- */
+/* ---------- ô lọc danh mục + tìm kiếm (kiểu Vinted) ---------- */
+.st-key-hdrsearch{{background:{PAPER};border:1.5px solid {LINE2};border-radius:999px;padding:0 6px 0 4px;transition:border-color .15s,box-shadow .15s}}
+.st-key-hdrsearch:focus-within{{border-color:{PRIMARY};box-shadow:0 0 0 3px rgba(11,110,95,.12)}}
+.st-key-hdrsearch [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:0!important}}
+.st-key-hdrsearch [data-testid="stColumn"]:first-child{{border-right:1.5px solid {LINE2};flex:0 0 172px!important;width:172px!important;min-width:0!important}}
+.st-key-hdrsearch [data-testid="stColumn"]:last-child{{flex:1 1 0!important;min-width:0!important}}
+.st-key-hdrsearch [data-testid="stSelectbox"] [role="group"]{{border:0!important;background:transparent!important;box-shadow:none!important;min-height:42px;padding-left:8px}}
+.st-key-hdrsearch [data-testid="stSelectbox"] input{{font-weight:600;font-size:14px;color:{INK};cursor:pointer;text-overflow:ellipsis;padding-right:0}}
+.st-key-hdrsearch [data-testid="stTextInput"] > div,.st-key-hdrsearch [data-testid="stTextInput"] > div > div,
+.st-key-hdrsearch [data-baseweb="input"],.st-key-hdrsearch [data-baseweb="base-input"]{{border:0!important;background:transparent!important;box-shadow:none!important}}
+.st-key-hdr .st-key-hdrsearch [data-testid="stTextInput"] input{{background:transparent!important;height:42px;padding-left:12px}}
+/* ---------- thanh danh mục (cũ) ---------- */
 .st-key-catnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;overflow-x:auto;gap:8px;scrollbar-width:none;padding:4px 2px 8px}}
 .st-key-catnav [data-testid="stColumn"]{{flex:0 0 auto!important;width:auto!important;min-width:0!important}}
 .st-key-catnav .stButton button{{border-radius:999px;padding:6px 16px;min-height:38px;background:#fff;white-space:nowrap;box-shadow:none}}
@@ -342,6 +353,9 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   .stApp::before{{display:none}}
   .block-container,[data-testid="stMainBlockContainer"]{{padding-left:12px!important;padding-right:12px!important;padding-bottom:10rem!important}}
   .st-key-hdr-actions{{display:none!important}}
+  .st-key-hdrsearch [data-testid="stColumn"]:first-child{{flex:0 0 160px!important;width:160px!important}}
+  .st-key-hdrsearch [data-testid="stSelectbox"] input{{font-size:14px!important}}
+  .st-key-hdrsearch [data-testid="stColumn"]:last-child{{width:auto!important}}
   .se-hero{{padding:24px 20px;min-height:0}} .se-hero h1{{font-size:1.9rem}} .se-hero-art,.se-hero-note{{display:none}}
   .se-stat{{flex:1;min-width:0;padding:8px 10px}} .se-stat b{{font-size:21px}} .se-stat span{{font-size:11.5px;display:block;line-height:1.3}}
   .se-land h1{{font-size:2.2rem}} .se-collage{{display:none}} .se-mobile-only{{display:block}} .se-desktop-only{{display:none}}
@@ -450,7 +464,6 @@ def apply_url():
     if page == "cat":
         ss.cat = qp.get("c") if qp.get("c") in CAT else "buy_sell"
         ss.cat_q = qp.get("q", "")                  # từ khóa tìm trong mục (giữ lại khi bấm quay lại)
-        ss[f"f_kw_{ss.cat}"] = ss.cat_q
     elif page == "home":
         ss.cat = None
     if page == "detail":
@@ -459,7 +472,8 @@ def apply_url():
         ss.profile_id = num(qp.get("u")) or (ss.user["id"] if ss.user else None)
         if not ss.profile_id:
             page = "login"
-    ss.q = qp.get("q", "") if page == "search" else ""
+    ss.q = qp.get("q", "") if page in ("search", "cat") else ""     # ô tìm kiếm trên cùng
+    ss.hdr_cat = ss.cat if page == "cat" else "all"                 # ô lọc danh mục trên cùng
     if page == "search" and not ss.q:
         page = "home"
     if page in NEED_LOGIN and not ss.user:
@@ -826,17 +840,37 @@ def page_landing():
 
 # ====================================================================== HEADER + THANH DANH MỤC
 def on_search():
-    if ss.q.strip():
+    """Enter trong ô tìm kiếm: đang chọn mục nào thì chỉ tìm trong mục đó."""
+    q, c = ss.q.strip(), ss.hdr_cat
+    if c != "all":
+        ss.page, ss.cat, ss.cat_q = "cat", c, q
+    elif q:
         ss.page = "search"
-        st.query_params.from_dict(_url_state())
+    else:
+        ss.page, ss.cat = "home", None
+    st.query_params.from_dict(_url_state())
+
+
+def on_pick_cat():
+    """Chọn mục trong ô lọc → mở luôn trang mục đó (giữ từ khóa đang gõ nếu có)."""
+    q, c = ss.q.strip(), ss.hdr_cat
+    if c == "all":
+        ss.page, ss.cat = ("search", None) if q else ("home", None)
+    else:
+        ss.page, ss.cat, ss.cat_q = "cat", c, q
+    st.query_params.from_dict(_url_state())
 
 
 def header():
     with st.container(key="hdr"):
         c1, c2, c3 = st.columns([2.3, 4.4, 3.5] if ss.user else [2.3, 3.8, 4.1], vertical_alignment="center")
         c1.markdown(logo_html(40), unsafe_allow_html=True)
-        c2.text_input("Tìm kiếm", key="q", on_change=on_search, label_visibility="collapsed",
-                      placeholder="🔍  Tìm sách, Casio, áo đồng phục, đồ thực hành...")
+        with c2, st.container(key="hdrsearch"):          # ô lọc danh mục + ô tìm kiếm (kiểu Vinted)
+            s1, s2 = st.columns([1, 2.1], gap=None, vertical_alignment="center")
+            s1.selectbox("Danh mục", ["all"] + list(CAT), key="hdr_cat", on_change=on_pick_cat,
+                         format_func=lambda k: "Tất cả mục" if k == "all" else CAT[k]["vi"], label_visibility="collapsed")
+            where = "Tìm sách, Casio, áo đồng phục..." if ss.hdr_cat == "all" else "Tìm trong mục này..."
+            s2.text_input("Tìm kiếm", key="q", on_change=on_search, label_visibility="collapsed", placeholder=f"🔍  {where}")
         with c3, st.container(key="hdr-actions"):
             a1, a2, a3 = st.columns([1.15, 1, 1.15] if ss.user else [1.1, 1.25, 1.15], gap="small")
             cur = active_tab()
@@ -853,15 +887,6 @@ def header():
             if a3.button("Đăng tin", type="primary", icon=":material/add:", width="stretch",
                          key=f"hdr-post-{'on' if cur == 'post' else 'off'}"):
                 go("new")
-
-    with st.container(key="catnav"):
-        cols = st.columns(6, gap=None)
-        cur = ss.cat if ss.page == "cat" else ("all" if ss.page == "home" else None)
-        if cols[0].button("Tất cả", key=f"nav-all-{'on' if cur == 'all' else 'off'}"):
-            go("home", cat=None)
-        for col, (k, v) in zip(cols[1:], CAT.items()):
-            if col.button(v["vi"], key=f"nav-{k}-{'on' if cur == k else 'off'}"):
-                go("cat", cat=k)
 
 
 def active_tab():
@@ -937,18 +962,6 @@ def page_home():
 <p>Đồ học tập cũ vẫn còn giá trị. Bán lại, đổi lấy món cần, cho thuê hoặc tặng khóa sau, ngay trong trường.</p>
 </div>""", unsafe_allow_html=True)
 
-    section("Bạn cần gì hôm nay?", "chọn một tờ giấy nhớ ↓")
-    counts = Q.count_by_category()
-    with st.container(key="tiles"):
-        cols = st.columns(5, gap="medium")
-        for col, (k, v) in zip(cols, CAT.items()):
-            with col, st.container(key=f"tile-{k}"):
-                st.markdown(f'<div class="se-tile-ic">{icon(v["icon"], 24, INK, 2.2)}</div>'
-                            f'<div class="se-tile-name">{v["vi"]}</div><div class="se-tile-en">{v["en"]} · {counts.get(k, 0)} tin</div>'
-                            f'<div class="se-tile-desc">{v["desc"]}</div>', unsafe_allow_html=True)
-                if st.button("Khám phá →", key=f"tilebtn-{k}"):
-                    go("cat", cat=k)
-
     posts = Q.list_posts()
     section("Tất cả tin đăng", f"{len(posts)} tin từ cả 5 mục, mới nhất ở trên")
     n = ss.get("feed_n", FEED_STEP)
@@ -961,11 +974,6 @@ def page_home():
 
 
 # ====================================================================== DANH MỤC / TÌM KIẾM
-def on_cat_search(k):
-    ss.cat_q = ss[f"f_kw_{k}"].strip()
-    st.query_params.from_dict(_url_state())
-
-
 def page_category():
     k = ss.cat or "buy_sell"
     v = CAT[k]
@@ -973,10 +981,7 @@ def page_category():
                 f'<div><h2>{v["vi"]} <span class="se-hand" style="font-size:1.1rem;color:{MUTED};font-weight:400">{v["en"]}</span></h2>'
                 f'<p>{v["desc"]}</p></div></div>', unsafe_allow_html=True)
 
-    with st.container(key="catsearch"):
-        kw = st.text_input("Tìm trong mục này", key=f"f_kw_{k}", label_visibility="collapsed",
-                           on_change=on_cat_search, args=(k,),
-                           placeholder=f"🔍  Tìm trong mục {v['vi']}...")
+    kw = ss.get("cat_q") or ""                      # từ khóa gõ ở ô tìm kiếm trên cùng
     subs = db.SUBTYPES[k]
     f1, f2, f3 = st.columns([1.3, 1.6, 1.1])
     sub = f1.pills("Loại tin", list(subs.keys()), format_func=lambda x: subs[x], key=f"f_sub_{k}")
