@@ -209,6 +209,10 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .st-key-hdr .stButton button{{height:44px;border-radius:999px;white-space:nowrap}}
 .st-key-hdr-chat-on button,.st-key-hdr-me-on button{{background:#FFF1B8!important;border-color:#EBCB5A!important;font-weight:800}}
 .st-key-hdr-post-on button{{box-shadow:0 0 0 3px #FFE07A!important}}
+.st-key-logohome{{position:relative;gap:0!important;cursor:pointer;width:fit-content!important}}
+.st-key-logohome [data-testid="stElementContainer"]:has(.stButton){{position:absolute!important;inset:0;z-index:2;width:100%!important;height:100%!important;margin:0!important}}
+.st-key-logohome .stButton,.st-key-logohome .stButton > div,.st-key-logohome .stButton button{{width:100%!important;height:100%!important}}
+.st-key-logohome .stButton button{{min-height:0;opacity:0;cursor:pointer;padding:0}}
 /* ---------- ô lọc danh mục + tìm kiếm (kiểu Vinted) ---------- */
 .st-key-hdrsearch{{background:{PAPER};border:1.5px solid {LINE2};border-radius:999px;padding:0 6px 0 4px;transition:border-color .15s,box-shadow .15s}}
 .st-key-hdrsearch:focus-within{{border-color:{PRIMARY};box-shadow:0 0 0 3px rgba(11,110,95,.12)}}
@@ -864,7 +868,11 @@ def on_pick_cat():
 def header():
     with st.container(key="hdr"):
         c1, c2, c3 = st.columns([2.3, 4.4, 3.5] if ss.user else [2.3, 3.8, 4.1], vertical_alignment="center")
-        c1.markdown(logo_html(40), unsafe_allow_html=True)
+        with c1, st.container(key="logohome"):          # bấm logo → về trang chính
+            st.markdown(logo_html(40), unsafe_allow_html=True)
+            if st.button("Về trang chính", key="logo_home"):
+                ss.feed_n = FEED_STEP
+                go("home", cat=None, cat_q="")
         with c2, st.container(key="hdrsearch"):          # ô lọc danh mục + ô tìm kiếm (kiểu Vinted)
             s1, s2 = st.columns([1, 2.1], gap=None, vertical_alignment="center")
             s1.selectbox("Danh mục", ["all"] + list(CAT), key="hdr_cat", on_change=on_pick_cat,
