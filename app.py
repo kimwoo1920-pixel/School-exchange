@@ -386,7 +386,15 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   .st-key-mnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:4px!important}}
   .st-key-mnav [data-testid="stColumn"]{{flex:1 1 0!important;min-width:0!important;width:auto!important}}
   .st-key-mnav .stButton button{{border:0!important;box-shadow:none!important;background:transparent;padding:4px 0;min-height:50px;width:100%}}
-  .st-key-mnav .stButton button p{{font-size:11px!important;white-space:nowrap}}
+  .st-key-mnav .stButton button p{{font-size:11px!important;white-space:nowrap;line-height:1.2;margin:0!important}}
+  /* icon nằm trên, chữ nằm dưới, căn giữa (kiểu thanh điều hướng của app điện thoại) */
+  .st-key-mnav .stButton button > div{{width:100%;justify-content:center}}
+  .st-key-mnav .stButton button > div > span{{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center;gap:3px;width:100%}}
+  .st-key-mnav .stButton button > div > span > span:first-child{{margin:0!important;display:flex;justify-content:center}}
+  .st-key-mnav [data-testid="stIconMaterial"]{{font-size:23px!important;margin:0!important;line-height:1}}
+  .st-key-mnav [data-testid="stMarkdownContainer"]{{display:flex;justify-content:center;width:100%}}
+  .st-key-mnav [data-testid="stColumn"] .stButton{{display:flex!important;justify-content:center}}
+  .st-key-mnav .stButton button{{min-width:78px!important;padding:6px 8px!important;border-radius:14px!important}}
   .st-key-mnav .stButton{{width:100%!important}} .st-key-mnav .stButton button{{justify-content:center!important;width:100%!important}}
   .st-key-mnav [data-testid="stColumn"] > div{{width:100%}}
   [class*="st-key-mnav-"][class*="-on"] button{{background:#FFF1B8!important;border-radius:14px!important}}
