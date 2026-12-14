@@ -410,16 +410,11 @@ for k, v in {"user": None, "token": None, "page": "home", "post_id": None, "chat
              "cookie_checked": False}.items():
     ss.setdefault(k, v)
 
-# Tự đăng nhập lại nếu trình duyệt còn "phiếu ghi nhớ đăng nhập"
-# Bước 1: thử đọc cookie phía máy chủ (chạy được khi chạy trên máy).
-# Bước 2: trên Streamlit Community Cloud cookie bị lọc mất → nhờ trình duyệt tự đọc rồi gửi lên.
+# Tải lại trang (F5) khi đang dùng → vẫn giữ đăng nhập (phiếu cất trong tab, xem browser_session.py).
+# Đóng tab / thoát web → phiếu tự mất → lần sau vào phải đăng nhập lại.
 if ss.user is None and not ss.logged_out:
     tok = None
-    if os.environ.get("SE_NO_CONTEXT_COOKIES") != "1":
-        try:
-            tok = st.context.cookies.get(COOKIE)
-        except Exception:
-            tok = None
+    # (Không đọc cookie lâu dài nữa: thoát web là phải đăng nhập lại)
     u = db.user_from_session(tok)
     if u:
         ss.user, ss.token = u, tok
@@ -807,20 +802,19 @@ def page_landing():
     with right, st.container(key="authbox"):
         st.markdown(f'<div class="se-mobile-only">{logo_html(38)}<div class="se-hand" style="margin:6px 0 4px;color:{MUTED}">'
                     f'chợ đồ học tập của trường mình ✏️</div></div>', unsafe_allow_html=True)
-        st.markdown('<div class="se-guest">🔒 Đăng nhập hoặc tạo tài khoản để <b>đăng tin, nhắn tin và lưu tin</b>. '
-                    'Xem tin thì không cần tài khoản.</div>', unsafe_allow_html=True)
+        st.markdown('<div class="se-guest">🔒 Đăng nhập hoặc tạo tài khoản để <b>đăng tin, nhắn tin và lưu tin</b>.</div>', unsafe_allow_html=True)
         t1, t2 = st.tabs(["Đăng nhập", "Tạo tài khoản"])
         with t1:
             st.markdown('<div class="se-auth-h">Chào bạn quay lại 👋</div>'
                         '<div class="se-auth-sub">Đăng nhập bằng mã số học sinh của bạn.</div>', unsafe_allow_html=True)
             with st.form("login", border=False):
-                u = st.text_input("Mã số học sinh", placeholder="VD: HS2024001")
-                pw = st.text_input("Mật khẩu", type="password")
-                remember = st.checkbox("Ghi nhớ đăng nhập trên máy này", value=True)
+                # autocomplete → Google / điện thoại nhận ra ô đăng nhập và tự đề xuất lưu, điền mật khẩu
+                u = st.text_input("Mã số học sinh", placeholder="VD: HS2024001", autocomplete="username")
+                pw = st.text_input("Mật khẩu", type="password", autocomplete="current-password")
                 if st.form_submit_button("Đăng nhập", type="primary", width="stretch"):
                     user = db.login(u, pw)
                     if user:
-                        sign_in(user, remember)
+                        sign_in(user)
                     st.error("Sai mã số học sinh hoặc mật khẩu.")
         with t2:
             st.markdown('<div class="se-auth-h">Tham gia cùng trường</div>'
@@ -829,12 +823,12 @@ def page_landing():
             with st.form("register", border=False):
                 full_name = st.text_input("Họ và tên *")
                 c1, c2 = st.columns(2)
-                student_id = c1.text_input("Mã số học sinh *", placeholder="VD: HS2024001")
+                student_id = c1.text_input("Mã số học sinh *", placeholder="VD: HS2024001", autocomplete="username")
                 class_name = c2.text_input("Lớp *", placeholder="VD: 10A1")
                 phone = st.text_input("SĐT / Zalo", placeholder="Để bạn cùng trường liên hệ (không bắt buộc)")
                 c3, c4 = st.columns(2)
-                pw = c3.text_input("Mật khẩu *", type="password", placeholder="≥ 6 ký tự")
-                pw2 = c4.text_input("Nhập lại mật khẩu *", type="password")
+                pw = c3.text_input("Mật khẩu *", type="password", placeholder="≥ 6 ký tự", autocomplete="new-password")
+                pw2 = c4.text_input("Nhập lại mật khẩu *", type="password", autocomplete="new-password")
                 agree = st.checkbox("Tôi cam kết đăng tin trung thực và giao dịch trong khuôn viên trường.")
                 if st.form_submit_button("Tạo tài khoản", type="primary", width="stretch"):
                     if not full_name.strip() or not class_name.strip():
@@ -1172,9 +1166,9 @@ def page_settings():
                     st.rerun()
                 st.error(msg)
         with t2, st.form("password_form", clear_on_submit=True, border=False):
-            old = st.text_input("Mật khẩu hiện tại *", type="password")
-            new = st.text_input("Mật khẩu mới * (≥ 6 ký tự)", type="password")
-            new2 = st.text_input("Nhập lại mật khẩu mới *", type="password")
+            old = st.text_input("Mật khẩu hiện tại *", type="password", autocomplete="current-password")
+            new = st.text_input("Mật khẩu mới * (≥ 6 ký tự)", type="password", autocomplete="new-password")
+            new2 = st.text_input("Nhập lại mật khẩu mới *", type="password", autocomplete="new-password")
             if st.form_submit_button("Đổi mật khẩu", type="primary", width="stretch"):
                 if new != new2:
                     st.error("Hai lần nhập mật khẩu mới không khớp.")

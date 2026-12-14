@@ -1,5 +1,7 @@
 """
-browser_session.py — "Ghi nhớ đăng nhập" chạy được trên Streamlit Community Cloud.
+browser_session.py — Giữ đăng nhập trong lúc đang dùng web (tải lại trang không bị đăng xuất),
+nhưng THOÁT WEB (đóng tab / đóng trình duyệt) là phải đăng nhập lại.
+Phiếu đăng nhập được cất trong sessionStorage của tab, tự mất khi đóng tab.
 
 Vì sao cần file này: trên Community Cloud, hệ thống trung gian lọc bỏ cookie trước khi tới app,
 nên st.context.cookies luôn rỗng → tải lại trang là bị đăng xuất.
@@ -15,20 +17,18 @@ export default function (component) {
   const { data, setTriggerValue } = component;
   const NAME = data.name;
   const secure = location.protocol === 'https:' ? '; Secure' : '';
-  const read = () => {
-    let v = '';
-    try { const m = document.cookie.match(new RegExp('(?:^|; )' + NAME + '=([^;]*)')); if (m) v = decodeURIComponent(m[1]); } catch (e) {}
-    if (!v) { try { v = window.localStorage.getItem(NAME) || ''; } catch (e) {} }
-    return v;
-  };
+  // Xóa phiếu "ghi nhớ lâu dài" của bản cũ (cookie + localStorage) → không còn tự đăng nhập sau khi thoát web
+  try { document.cookie = NAME + '=; path=/; max-age=0; SameSite=Lax' + secure; } catch (e) {}
+  try { window.localStorage.removeItem(NAME); } catch (e) {}
+  // sessionStorage: còn khi tải lại trang, tự mất khi đóng tab / thoát web
   if (data.op === 'set' && data.token) {
-    try { document.cookie = NAME + '=' + encodeURIComponent(data.token) + '; path=/; max-age=' + data.max_age + '; SameSite=Lax' + secure; } catch (e) {}
-    try { window.localStorage.setItem(NAME, data.token); } catch (e) {}
+    try { window.sessionStorage.setItem(NAME, data.token); } catch (e) {}
   } else if (data.op === 'clear') {
-    try { document.cookie = NAME + '=; path=/; max-age=0; SameSite=Lax' + secure; } catch (e) {}
-    try { window.localStorage.removeItem(NAME); } catch (e) {}
+    try { window.sessionStorage.removeItem(NAME); } catch (e) {}
   } else if (data.op === 'read') {
-    setTriggerValue('token', read() || '__none__');
+    let v = '';
+    try { v = window.sessionStorage.getItem(NAME) || ''; } catch (e) {}
+    setTriggerValue('token', v || '__none__');
   }
 }
 """
