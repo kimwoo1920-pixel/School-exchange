@@ -564,6 +564,15 @@ def my_likes(user_id):
         return {r["post_id"] for r in conn.execute("SELECT post_id FROM likes WHERE user_id=?", (user_id,)).fetchall()}
 
 
+def list_liked(user_id):
+    """Các tin mình đã tim (mới tim nhất ở trên)."""
+    with get_conn() as conn:
+        rows = conn.execute(f"""SELECT {LIST_COLS}, u.full_name, u.class_name, u.avatar FROM likes l
+                               JOIN posts p ON p.id=l.post_id JOIN users u ON u.id=p.user_id
+                               WHERE l.user_id=? ORDER BY l.created_at DESC""", (user_id,)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def my_saves(user_id):
     with get_conn() as conn:
         return {r["post_id"] for r in conn.execute("SELECT post_id FROM favorites WHERE user_id=?", (user_id,)).fetchall()}

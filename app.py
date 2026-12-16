@@ -74,12 +74,13 @@ class Q:
     like_counts = staticmethod(_cached(db.like_counts))
     my_likes = staticmethod(_cached(db.my_likes))
     my_saves = staticmethod(_cached(db.my_saves))
+    list_liked = staticmethod(_cached(db.list_liked))
 
 
 def refresh_cache():
     for name in ("list_posts", "get_post", "get_user", "impact_stats", "count_by_category", "favorite_counts",
                  "user_stats", "unread_count", "unread_summary", "conversations", "thread", "is_favorite", "list_favorites", "suggest", "my_matches",
-                 "like_counts", "my_likes", "my_saves"):
+                 "like_counts", "my_likes", "my_saves", "list_liked"):
         getattr(Q, name).clear()
 
 
@@ -694,7 +695,7 @@ def like_cb(pid):
     if not ss.user:
         return _login_cb()
     db.toggle_like(ss.user["id"], pid)
-    Q.like_counts.clear(); Q.my_likes.clear()
+    Q.like_counts.clear(); Q.my_likes.clear(); Q.list_liked.clear()
 
 
 def save_cb(pid):
@@ -1264,7 +1265,7 @@ def page_profile():
             if c2.button("Đăng xuất", icon=":material/logout:", width="stretch"):
                 sign_out()
 
-    tabs = ["Đang đăng", "Đã xong"] + (["🔖 Đã lưu"] if me else [])
+    tabs = ["Đang đăng", "Đã xong"] + (["♥ Đã tim", "🔖 Đã lưu"] if me else [])
     t = st.tabs(tabs)
     all_posts = Q.list_posts(user_id=u["id"], status=None)
     with t[0]:
@@ -1273,7 +1274,9 @@ def page_profile():
     with t[1]:
         grid([p for p in all_posts if p["status"] == "closed"], "pc_", actions=me)
     if me:
-        with t[2]:
+        with t[2]:                                    # các tin mình đã tim
+            grid(Q.list_liked(u["id"]), "pl_", empty="Bấm ♥ ở thẻ tin hoặc “Tim” ở trang chi tiết để tim tin bạn thích.")
+        with t[3]:
             grid(Q.list_favorites(u["id"]), "pf_", empty="Bấm “Lưu” ở thẻ tin hoặc “Lưu tin” ở trang chi tiết để xem lại sau.")
 
 
