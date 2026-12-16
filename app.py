@@ -380,6 +380,10 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   .stApp::before{{display:none}}
   .block-container,[data-testid="stMainBlockContainer"]{{padding-left:12px!important;padding-right:12px!important;padding-bottom:10rem!important}}
   .st-key-hdr-actions,.st-key-hdr [data-testid="stColumn"]:has(.st-key-hdr-actions){{display:none!important}}
+  /* 3 hoặc 4 nút chia đều nhau, mỗi nút rộng bằng nhau, icon trên – chữ dưới thẳng hàng */
+  .st-key-mnav [data-testid="stElementContainer"]{{width:100%!important}}
+  .st-key-mnav .stButton button{{min-width:0!important;height:62px;padding:8px 2px 4px!important;align-items:flex-start!important}}
+  .st-key-mnav .stButton button > div > span{{justify-content:flex-start!important}}
   [class*="st-key-mnav-me"] button p{{white-space:normal!important;text-align:center;line-height:1.15!important}}
   .st-key-hdr [data-testid="stColumn"]:has(.st-key-hdr-avm) > div,.st-key-hdr [data-testid="stColumn"]:has(.st-key-hdr-avm){{gap:0!important}}
   .st-key-hdr-avm{{display:block;position:absolute!important;top:12px;right:14px;width:auto!important;z-index:5}}
@@ -410,7 +414,7 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   [class*="st-key-grid-"] [data-testid="stHorizontalBlock"],[class*="st-key-tiles"] [data-testid="stHorizontalBlock"]{{flex-wrap:wrap!important;gap:12px!important}}
   [class*="st-key-grid-"] [data-testid="stColumn"],[class*="st-key-tiles"] [data-testid="stColumn"]{{flex:1 1 calc(50% - 6px)!important;min-width:calc(50% - 6px)!important;width:calc(50% - 6px)!important}}
   .se-body{{padding:10px 10px 14px}} .se-price{{font-size:17px}} .se-seller .se-time{{display:none}} .se-tape{{font-size:13px}}
-  .se-sec span.se-hand{{display:none}} .se-sec-t{{font-size:1.3rem}}
+  .se-sec{{gap:8px}} .se-sec span.se-hand{{font-size:14.5px}} .se-sec-t{{font-size:1.3rem}}
   /* thanh điều hướng nổi, nằm phía trên 2 nút của Streamlit Cloud ở đáy màn hình */
   .st-key-mnav{{display:block;position:fixed;left:10px;right:10px;width:auto!important;bottom:calc(64px + env(safe-area-inset-bottom));z-index:1000;
     background:#fff;border:1px solid {LINE};border-radius:18px;box-shadow:0 8px 28px rgba(22,24,29,.14);padding:5px 6px}}
@@ -429,7 +433,8 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   .st-key-mnav .stButton{{width:100%!important}} .st-key-mnav .stButton button{{justify-content:center!important;width:100%!important}}
   .st-key-mnav [data-testid="stColumn"] > div{{width:100%}}
   [class*="st-key-mnav-"][class*="-on"] button{{background:#FFF1B8!important;border-radius:14px!important}}
-  [class*="st-key-mnav-"][class*="-on"] button p,[class*="st-key-mnav-"][class*="-on"] button span{{color:{INK}!important;font-weight:800!important}}
+  [class*="st-key-mnav-"][class*="-on"] button p,[class*="st-key-mnav-"][class*="-on"] button span{{color:{INK}!important}}
+  [class*="st-key-mnav-"][class*="-on"] button p{{font-weight:800!important}}
   [class*="st-key-mnav-"][class*="-off"] button p,[class*="st-key-mnav-"][class*="-off"] button span{{color:{MUTED}!important}}
 }}
 </style>""", unsafe_allow_html=True)
@@ -1043,17 +1048,17 @@ def mobile_nav():
     k = lambda name: f"mnav-{name}-{'on' if cur == name else 'off'}"
     with st.container(key="mnav"):
         c = st.columns(4 if ss.user else 3, gap=None)
-        if c[0].button("Trang chủ", icon=":material/home:", key=k("home")):
+        if c[0].button("Trang chủ", icon=":material/home:", key=k("home"), width="stretch"):
             go("home", cat=None)
-        if c[1].button("Đăng tin", icon=":material/add_circle:", key=k("post")):
+        if c[1].button("Đăng tin", icon=":material/add_circle:", key=k("post"), width="stretch"):
             go("new")
         if not ss.user:                                   # khách: thay "Tin nhắn" bằng Đăng nhập / Đăng ký
-            if c[2].button("Đăng\u00a0nhập / Đăng\u00a0ký", icon=":material/login:", key=k("me")):
+            if c[2].button("Đăng\u00a0nhập / Đăng\u00a0ký", icon=":material/login:", key=k("me"), width="stretch"):
                 go("login")
             return
-        if c[2].button("Tin nhắn", icon=":material/chat_bubble:", key=k("chat")):
+        if c[2].button("Tin nhắn", icon=":material/chat_bubble:", key=k("chat"), width="stretch"):
             go("inbox")
-        if c[3].button("Tôi", icon=":material/person:", key=k("me")):
+        if c[3].button("Tôi", icon=":material/person:", key=k("me"), width="stretch"):
             go("profile", profile_id=ss.user["id"])
 
 
