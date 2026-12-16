@@ -71,11 +71,15 @@ class Q:
     list_favorites = staticmethod(_cached(db.list_favorites))
     suggest = staticmethod(_cached(_suggest))
     my_matches = staticmethod(_cached(_my_matches))
+    like_counts = staticmethod(_cached(db.like_counts))
+    my_likes = staticmethod(_cached(db.my_likes))
+    my_saves = staticmethod(_cached(db.my_saves))
 
 
 def refresh_cache():
     for name in ("list_posts", "get_post", "get_user", "impact_stats", "count_by_category", "favorite_counts",
-                 "user_stats", "unread_count", "unread_summary", "conversations", "thread", "is_favorite", "list_favorites", "suggest", "my_matches"):
+                 "user_stats", "unread_count", "unread_summary", "conversations", "thread", "is_favorite", "list_favorites", "suggest", "my_matches",
+                 "like_counts", "my_likes", "my_saves"):
         getattr(Q, name).clear()
 
 
@@ -136,6 +140,7 @@ ICONS = {
     "gift": '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
     "heart": '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
     "pin": '<path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+    "eye": '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
     "shield": '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
     "book": '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
     "book_open": '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
@@ -238,6 +243,23 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   width:100%;background:#fff;color:{PRIMARY};min-height:42px;transform:none!important}}
 [class*="st-key-card-"] .stButton button:hover{{background:#FFF8DB}}
 [class*="st-key-card-"] [data-testid="stElementContainer"]{{margin:0}}
+/* hàng nút dưới thẻ tin: ♥ tim · 🔖 lưu · xem */
+[class*="st-key-cact-"] [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:0!important}}
+[class*="st-key-cact-"] [data-testid="stColumn"]{{min-width:0!important}}
+[class*="st-key-cact-"] [data-testid="stColumn"]:not(:last-child) .stButton button{{border-right:1px solid {LINE}!important}}
+[class*="st-key-cact-"] .stButton button{{color:{MUTED}}}
+[class*="st-key-cact-"] [data-testid="stColumn"]:last-child .stButton button{{color:{PRIMARY}}}
+[class*="st-key-lk-on-"] button,[class*="st-key-lk-on-"] button span,[class*="st-key-dlk-on"] button span{{color:#E5484D!important}}
+[class*="st-key-sv-on-"] button,[class*="st-key-sv-on-"] button span,[class*="st-key-dsv-on"] button span{{color:{PRIMARY}!important}}
+.se-views{{position:absolute;bottom:10px;right:10px;background:rgba(255,255,255,.92);color:{INK};font-size:12px;font-weight:700;
+  padding:3px 9px;border-radius:999px;display:flex;gap:4px;align-items:center;box-shadow:0 1px 4px rgba(22,24,29,.15)}}
+/* lỗi ngay dưới ô nhập khi đăng tin */
+.se-ferr{{color:#D92D20;font-size:13.5px;font-weight:600;margin:-4px 0 10px}}
+/* ảnh đại diện trên thanh trên cùng */
+[class*="st-key-hdr-me-"] button > div,.st-key-hdr-avm button > div{{display:flex;align-items:center;gap:8px}}
+.st-key-hdr{{position:relative}}
+.st-key-hdr-avm{{display:none}}
+.st-key-scroller{{display:none}}
 .se-img{{position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;overflow:hidden}}
 .se-img.ph{{background-image:radial-gradient(rgba(22,24,29,.10) 1.1px,transparent 1.3px);background-size:14px 14px}}
 .se-img img{{width:100%;height:100%;object-fit:cover}}
@@ -356,7 +378,15 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 @media (max-width:640px){{
   .stApp::before{{display:none}}
   .block-container,[data-testid="stMainBlockContainer"]{{padding-left:12px!important;padding-right:12px!important;padding-bottom:10rem!important}}
-  .st-key-hdr-actions{{display:none!important}}
+  .st-key-hdr-actions,.st-key-hdr [data-testid="stColumn"]:has(.st-key-hdr-actions){{display:none!important}}
+  [class*="st-key-mnav-me"] button p{{white-space:normal!important;text-align:center;line-height:1.15!important}}
+  .st-key-hdr [data-testid="stColumn"]:has(.st-key-hdr-avm) > div,.st-key-hdr [data-testid="stColumn"]:has(.st-key-hdr-avm){{gap:0!important}}
+  .st-key-hdr-avm{{display:block;position:absolute!important;top:12px;right:14px;width:auto!important;z-index:5}}
+  .st-key-hdr-avm .stButton button{{width:44px;height:44px;min-height:0;padding:0;border-radius:50%;border:2px solid #fff;box-shadow:{SH_SM};background:#fff}}
+  .st-key-hdr-avm .stButton button p{{display:none}}
+  [class*="st-key-cact-"] .stButton button{{padding-left:0!important;padding-right:0!important}}
+  [class*="st-key-cact-"] .stButton button p{{font-size:12.5px!important}}
+  [class*="st-key-cact-"] [data-testid="stIconMaterial"]{{font-size:17px!important;margin-right:2px!important}}
   .st-key-hdrsearch [data-testid="stColumn"]:first-child{{flex:0 0 160px!important;width:160px!important}}
   .st-key-hdrsearch [data-testid="stSelectbox"] input{{font-size:14px!important}}
   .st-key-hdrsearch [data-testid="stColumn"]:last-child{{width:auto!important}}
@@ -499,6 +529,8 @@ def go(page, **kw):
         ss.next = _here()
     if page == "login":
         ss.back = _here()
+    if page == "new":
+        ss.nf_errs = {}                                 # mở form đăng tin mới → không còn báo lỗi cũ
     ss.page = page
     for k, v in kw.items():
         ss[k] = v
@@ -600,6 +632,77 @@ def avatar(name, size=28, img=None):
     color = AVATAR_COLORS[sum(map(ord, name)) % len(AVATAR_COLORS)]
     return (f'<span class="se-av" style="width:{size}px;height:{size}px;background:{color};'
             f'font-size:{size * 0.42:.0f}px">{esc(name.split()[-1][0].upper())}</span>')
+
+
+def avatar_css(selector, u, size=26):
+    """Gắn ảnh đại diện (hoặc chữ cái + màu do app tự tạo) vào trước chữ trong một nút."""
+    img = u.get("avatar")
+    if img:
+        bg = f"background:url(data:image/jpeg;base64,{base64.b64encode(bytes(img)).decode()}) center/cover;content:''"
+    else:
+        name = (u.get("full_name") or "?").strip() or "?"
+        color = AVATAR_COLORS[sum(map(ord, name)) % len(AVATAR_COLORS)]
+        bg = (f"background:{color};content:'{name.split()[-1][0].upper()}';color:#fff;font-weight:800;"
+              f"font-size:{size * 0.45:.0f}px;display:flex;align-items:center;justify-content:center")
+    return (f"<style>{selector} button > div::before{{{bg};width:{size}px;height:{size}px;border-radius:50%;"
+            f"flex:none;box-shadow:0 0 0 2px #fff}}</style>")
+
+
+_SCROLL_JS = r"""
+export default function (component) {
+  const { data } = component;
+  const top = () => {
+    window.scrollTo(0, 0);
+    document.querySelectorAll('[data-testid="stMain"],[data-testid="stAppViewContainer"],section.main')
+      .forEach(e => { try { e.scrollTo(0, 0); } catch (_) {} });
+  };
+  const toTarget = () => {
+    const el = document.querySelector(data.target);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const i = el.querySelector('input,textarea');
+    if (i) { try { i.focus({ preventScroll: true }); } catch (_) {} }
+  };
+  if (window.__sePage !== data.page) {            // vừa sang trang khác → lên đầu trang
+    window.__sePage = data.page;
+    requestAnimationFrame(top); setTimeout(top, 150); setTimeout(top, 450);
+  } else if (data.tsig && window.__seTarget !== data.tsig) {   // báo lỗi → cuộn tới ô bị thiếu
+    window.__seTarget = data.tsig;
+    setTimeout(toTarget, 120); setTimeout(toTarget, 450);
+  }
+}
+"""
+_scroller = st.components.v2.component("se_scroller", html="<span></span>", js=_SCROLL_JS)
+
+
+def scroller():
+    """Mỗi lần đổi trang (mở chi tiết tin, sang mục khác...) tự cuộn lên đầu trang."""
+    page = f"{ss.page}|{ss.post_id}|{ss.cat}|{ss.profile_id}|{ss.get('q', '')}"
+    tsig, target = ss.get("scroll_to") or ("", "")
+    with st.container(key="scroller"):
+        _scroller(data={"page": page, "tsig": tsig, "target": target}, key="se_scroller")
+
+
+def _login_cb():
+    """Khách bấm tim / lưu → sang trang đăng nhập, xong quay lại đúng chỗ đang xem."""
+    ss.back = ss.next = _here()
+    ss.page = "login"
+    st.query_params.from_dict(_url_state())
+
+
+def like_cb(pid):
+    if not ss.user:
+        return _login_cb()
+    db.toggle_like(ss.user["id"], pid)
+    Q.like_counts.clear(); Q.my_likes.clear()
+
+
+def save_cb(pid):
+    if not ss.user:
+        return _login_cb()
+    db.toggle_favorite(ss.user["id"], pid)
+    for name in ("my_saves", "is_favorite", "list_favorites"):
+        getattr(Q, name).clear()
 
 
 def make_thumb(img_bytes, size=480):
@@ -716,12 +819,12 @@ def section(title, note=""):
 
 
 # ====================================================================== THẺ TIN & LƯỚI
-def card(p, prefix, favs, matches, actions=False):
+def card(p, prefix, social, matches, actions=False):
     meta = CAT[p["category"]]
     b = badge(p)
     tape = f'<span class="se-tape" style="background:{b[1]}">{b[0]}</span>'
     match = '<span class="se-match">khớp với bạn!</span>' if p["id"] in matches else ""
-    fav = f'<span class="se-fav">{icon("heart", 13, CORAL, 2.4, CORAL)} {favs[p["id"]]}</span>' if favs.get(p["id"]) else ""
+    fav = (f'<span class="se-views">{icon("eye", 13, INK, 2.2)} {p["views"]}</span>' if p.get("views") else "")   # lượt xem
     done = '<div class="se-done"><span>ĐÃ XONG</span></div>' if p["status"] == "closed" else ""
 
     if p["category"] == "lost_found":
@@ -755,21 +858,34 @@ def card(p, prefix, favs, matches, actions=False):
                 W.set_post_status(p["id"], ss.user["id"], "open"); st.rerun()
             if c3.button("Xóa", key=f"{prefix}d{p['id']}", width="stretch"):
                 W.delete_post(p["id"], ss.user["id"]); st.rerun()
-        elif st.button("Xem chi tiết →", key=f"{prefix}v{p['id']}", width="stretch"):
-            go("detail", post_id=p["id"])
+        else:
+            likes, mine_l, mine_s = social
+            liked, saved = p["id"] in mine_l, p["id"] in mine_s
+            with st.container(key=f"cact-{prefix}{p['id']}"):
+                c1, c2, c3 = st.columns([1, 1.1, 1.15], gap=None)
+                c1.button(str(likes.get(p["id"], 0)), icon=":material/favorite:" if liked else ":material/favorite_border:",
+                          key=f"lk-{'on' if liked else 'off'}-{prefix}{p['id']}", on_click=like_cb, args=(p["id"],),
+                          width="stretch", help="Bỏ tim" if liked else "Tim tin này")
+                c2.button("Lưu", icon=":material/bookmark:" if saved else ":material/bookmark_border:",
+                          key=f"sv-{'on' if saved else 'off'}-{prefix}{p['id']}", on_click=save_cb, args=(p["id"],),
+                          width="stretch", help="Bỏ lưu" if saved else "Lưu tin để xem lại sau")
+                if c3.button("Xem →", key=f"{prefix}v{p['id']}", width="stretch"):
+                    go("detail", post_id=p["id"])
 
 
 def grid(posts, prefix, cols=4, actions=False, empty="Chưa có tin nào phù hợp."):
     if not posts:
         st.markdown(f'<div class="se-empty"><b>Trống trơn!</b>{empty}</div>', unsafe_allow_html=True)
         return
-    favs, matches = Q.favorite_counts(), my_matches()
+    matches = my_matches()
+    social = (Q.like_counts(), Q.my_likes(ss.user["id"]) if ss.user else set(),
+              Q.my_saves(ss.user["id"]) if ss.user else set())
     with st.container(key=f"grid-{prefix}"):
         for i in range(0, len(posts), cols):
             row = st.columns(cols, gap="medium")
             for col, p in zip(row, posts[i:i + cols]):
                 with col:
-                    card(p, prefix, favs, matches, actions)
+                    card(p, prefix, social, matches, actions)
 
 
 # ====================================================================== TRANG CHÀO + ĐĂNG NHẬP / ĐĂNG KÝ
@@ -869,9 +985,12 @@ def on_pick_cat():
 
 def header():
     with st.container(key="hdr"):
-        c1, c2, c3 = st.columns([2.3, 4.4, 3.5] if ss.user else [2.3, 3.8, 4.1], vertical_alignment="center")
+        c1, c2, c3 = st.columns([2.2, 3.6, 4.4] if ss.user else [2.3, 4.4, 3.5], vertical_alignment="center")
+        me_u = (Q.get_user(ss.user["id"]) or ss.user) if ss.user else None
+        # ảnh đại diện trên nút (máy tính + điện thoại) — gắn chung vào khối logo để không sinh thêm khoảng trống
+        av_css = (avatar_css('[class*="st-key-hdr-me-"]', me_u, 26) + avatar_css(".st-key-hdr-avm", me_u, 40)) if me_u else ""
         with c1, st.container(key="logohome"):          # bấm logo → về trang chính
-            st.markdown(logo_html(40), unsafe_allow_html=True)
+            st.markdown(logo_html(40) + av_css, unsafe_allow_html=True)
             if st.button("Về trang chính", key="logo_home"):
                 ss.feed_n = FEED_STEP
                 go("home", cat=None, cat_q="")
@@ -881,19 +1000,25 @@ def header():
                          format_func=lambda k: "Tất cả mục" if k == "all" else CAT[k]["vi"], label_visibility="collapsed")
             where = "Tìm sách, Casio, áo đồng phục..." if ss.hdr_cat == "all" else "Tìm trong mục này..."
             s2.text_input("Tìm kiếm", key="q", on_change=on_search, label_visibility="collapsed", placeholder=f"🔍  {where}")
+        if ss.user:                                       # điện thoại: ảnh đại diện ở góc phải thanh trên
+            with c1, st.container(key="hdr-avm"):
+                if st.button("Hồ sơ của tôi", key="hdr_avm_btn"):
+                    go("profile", profile_id=ss.user["id"])
         with c3, st.container(key="hdr-actions"):
-            a1, a2, a3 = st.columns([1.15, 1, 1.15] if ss.user else [1.1, 1.25, 1.15], gap="small")
             cur = active_tab()
-            if a1.button("Tin nhắn", icon=":material/chat_bubble:", width="stretch",
-                         key=f"hdr-chat-{'on' if cur == 'chat' else 'off'}"):
-                go("inbox")
             if ss.user:
-                if a2.button(ss.user["full_name"].split()[-1], icon=":material/person:", width="stretch",
+                a1, a2, a3 = st.columns([1.15, 1.15, 1.15], gap="small")
+                if a1.button("Tin nhắn", icon=":material/chat_bubble:", width="stretch",
+                             key=f"hdr-chat-{'on' if cur == 'chat' else 'off'}"):
+                    go("inbox")
+                if a2.button(ss.user["full_name"].split()[-1], width="stretch",
                              key=f"hdr-me-{'on' if cur == 'me' else 'off'}"):
                     go("profile", profile_id=ss.user["id"])
-            elif a2.button("Đăng nhập", icon=":material/login:", width="stretch",
-                           key=f"hdr-me-{'on' if cur == 'me' else 'off'}"):
-                go("login")
+            else:                                         # khách: không có mục Tin nhắn
+                _, a2, a3 = st.columns([0.6, 1.3, 1.15], gap="small")
+                if a2.button("Đăng nhập", icon=":material/login:", width="stretch",
+                             key=f"hdr-me-{'on' if cur == 'me' else 'off'}"):
+                    go("login")
             if a3.button("Đăng tin", type="primary", icon=":material/add:", width="stretch",
                          key=f"hdr-post-{'on' if cur == 'post' else 'off'}"):
                 go("new")
@@ -916,15 +1041,19 @@ def mobile_nav():
     cur = active_tab()
     k = lambda name: f"mnav-{name}-{'on' if cur == name else 'off'}"
     with st.container(key="mnav"):
-        c = st.columns(4, gap=None)
+        c = st.columns(4 if ss.user else 3, gap=None)
         if c[0].button("Trang chủ", icon=":material/home:", key=k("home")):
             go("home", cat=None)
         if c[1].button("Đăng tin", icon=":material/add_circle:", key=k("post")):
             go("new")
+        if not ss.user:                                   # khách: thay "Tin nhắn" bằng Đăng nhập / Đăng ký
+            if c[2].button("Đăng\u00a0nhập / Đăng\u00a0ký", icon=":material/login:", key=k("me")):
+                go("login")
+            return
         if c[2].button("Tin nhắn", icon=":material/chat_bubble:", key=k("chat")):
             go("inbox")
-        if c[3].button("Tôi" if ss.user else "Đăng nhập", icon=":material/person:", key=k("me")):
-            go("profile", profile_id=ss.user["id"]) if ss.user else go("login")
+        if c[3].button("Tôi", icon=":material/person:", key=k("me")):
+            go("profile", profile_id=ss.user["id"])
 
 
 # ====================================================================== THÔNG BÁO TIN NHẮN MỚI
@@ -964,7 +1093,12 @@ FEED_STEP = 12          # số tin hiện mỗi lần ở mục "Tất cả tin 
 
 
 def page_home():
-    first = esc(ss.user["full_name"].split()[-1]) if ss.user else "bạn"
+    if not ss.user:                                   # khách: bảng tin, tin nhiều lượt xem lên đầu
+        posts = Q.list_posts(order="views")
+        section("Bảng tin", "tin được xem nhiều nhất ở trên cùng")
+        feed(posts)
+        return
+    first = esc(ss.user["full_name"].split()[-1])
     st.markdown(f"""<div class="se-hero">
 <img class="se-hero-art" src="data:image/svg+xml;base64,{logo_b64()}"/>
 <div class="se-hero-note">đưa – nhận<br/>trong 1 giờ ra chơi!</div>
@@ -974,6 +1108,10 @@ def page_home():
 
     posts = Q.list_posts()
     section("Tất cả tin đăng", f"{len(posts)} tin từ cả 5 mục, mới nhất ở trên")
+    feed(posts)
+
+
+def feed(posts):
     n = ss.get("feed_n", FEED_STEP)
     grid(posts[:n], "all_")
     if len(posts) > n:
@@ -1015,6 +1153,12 @@ def page_detail():
     if not p:
         st.warning("Tin không tồn tại hoặc đã bị xóa.")
         return
+    seen = ss.setdefault("seen", set())               # mỗi người xem chỉ tính 1 lượt / lần mở web
+    if p["id"] not in seen and not (ss.user and ss.user["id"] == p["user_id"]):
+        seen.add(p["id"])
+        db.add_view(p["id"])
+        Q.get_post.clear(); Q.list_posts.clear()
+        p = Q.get_post(ss.post_id)
     v = CAT[p["category"]]
     if st.button(f"← {v['vi']}", type="tertiary"):
         go("cat", cat=p["category"])
@@ -1035,7 +1179,8 @@ def page_detail():
                     "Khối lớp": p["grade"] if p["grade"] != "Không áp dụng" else "",
                     "Tình trạng": p["condition"] if p["category"] != "lost_found" else "",
                     "Có": p["title"] if p["category"] == "exchange" else "", "Muốn đổi lấy": p["want_item"],
-                    "Địa điểm": p["location"], "Đăng": ago(p["created_at"])}
+                    "Địa điểm": p["location"], "Đăng": ago(p["created_at"]),
+                    "Lượt xem": str(p.get("views") or 0)}
             attrs = "".join(f"<span>{k}</span><b>{esc(x)}</b>" for k, x in rows.items() if x)
             st.markdown(f'<span class="se-chip" style="background:{b[1]}">{b[0]}</span>'
                         f'<h2 style="margin:12px 0 4px;font-size:1.7rem;font-weight:800;line-height:1.15">{title}</h2>'
@@ -1046,8 +1191,6 @@ def page_detail():
 
             if not ss.user:
                 if st.button("Đăng nhập để nhắn tin", icon=":material/chat_bubble:", type="primary", width="stretch"):
-                    need_login("detail", post_id=p["id"])
-                if st.button("Lưu tin", icon=":material/favorite_border:", width="stretch"):
                     need_login("detail", post_id=p["id"])
             elif ss.user["id"] == p["user_id"]:
                 c1, c2 = st.columns(2)
@@ -1065,10 +1208,16 @@ def page_detail():
                         if st.form_submit_button("Gửi", type="primary") and msg.strip():
                             W.send_message(p["id"], ss.user["id"], p["user_id"], msg)
                             st.success("Đã gửi! Xem phản hồi trong mục Tin nhắn.")
-                saved = Q.is_favorite(ss.user["id"], p["id"])
-                if st.button("Đã lưu" if saved else "Lưu tin", icon=":material/favorite:" if saved else ":material/favorite_border:",
-                             width="stretch"):
-                    W.toggle_favorite(ss.user["id"], p["id"]); st.rerun()
+
+            # ♥ Tim và 🔖 Lưu (giống Facebook): tim = thích bài, lưu = cất vào mục "Đã lưu" để xem lại
+            n_like = Q.like_counts().get(p["id"], 0)
+            liked = bool(ss.user) and p["id"] in Q.my_likes(ss.user["id"])
+            saved = bool(ss.user) and p["id"] in Q.my_saves(ss.user["id"])
+            d1, d2 = st.columns(2)
+            d1.button(f"{'Đã tim' if liked else 'Tim'} · {n_like}", icon=":material/favorite:" if liked else ":material/favorite_border:",
+                      key=f"dlk-{'on' if liked else 'off'}", on_click=like_cb, args=(p["id"],), width="stretch")
+            d2.button("Đã lưu" if saved else "Lưu tin", icon=":material/bookmark:" if saved else ":material/bookmark_border:",
+                      key=f"dsv-{'on' if saved else 'off'}", on_click=save_cb, args=(p["id"],), width="stretch")
 
         with st.container(key="sellerbox"):
             s = Q.user_stats(p["user_id"])
@@ -1115,7 +1264,7 @@ def page_profile():
             if c2.button("Đăng xuất", icon=":material/logout:", width="stretch"):
                 sign_out()
 
-    tabs = ["Đang đăng", "Đã xong"] + (["Đã lưu ♡"] if me else [])
+    tabs = ["Đang đăng", "Đã xong"] + (["🔖 Đã lưu"] if me else [])
     t = st.tabs(tabs)
     all_posts = Q.list_posts(user_id=u["id"], status=None)
     with t[0]:
@@ -1125,7 +1274,7 @@ def page_profile():
         grid([p for p in all_posts if p["status"] == "closed"], "pc_", actions=me)
     if me:
         with t[2]:
-            grid(Q.list_favorites(u["id"]), "pf_", empty="Bấm “Lưu tin” ở trang chi tiết để theo dõi món đồ bạn thích.")
+            grid(Q.list_favorites(u["id"]), "pf_", empty="Bấm “Lưu” ở thẻ tin hoặc “Lưu tin” ở trang chi tiết để xem lại sau.")
 
 
 # ====================================================================== CHỈNH SỬA HỒ SƠ
@@ -1188,17 +1337,31 @@ def page_new():
                     '<div class="se-hand" style="color:#5E646E;font-size:17px;margin-bottom:10px">chỉ mất 1 phút thôi!</div>',
                     unsafe_allow_html=True)
         cat = st.pills("1. Bạn muốn làm gì?", list(CAT.keys()), default=ss.get("cat") or "buy_sell",
-                       format_func=lambda k: CAT[k]["vi"], key="new_cat", required=True) or "buy_sell"
+                       format_func=lambda k: CAT[k]["vi"], key="new_cat", required=True,
+                       on_change=lambda: ss.update(nf_errs={})) or "buy_sell"
+        errs = ss.get("nf_errs") or {}
+
+        def ferr(k):                                  # chữ đỏ ngay dưới ô bị thiếu
+            if k in errs:
+                st.markdown(f'<div class="se-ferr">⚠ {errs[k]}</div>', unsafe_allow_html=True)
+        if errs:
+            st.markdown("<style>" + "".join(
+                f'.st-key-nf_{k} [data-baseweb="input"],.st-key-nf_{k} [data-baseweb="textarea"]'
+                f'{{border-color:#D92D20!important;box-shadow:0 0 0 2px rgba(217,45,32,.15)!important}}' for k in errs)
+                + "</style>", unsafe_allow_html=True)
         subs = db.SUBTYPES[cat]
 
-        with st.form("new_post", clear_on_submit=True, border=False):
+        # clear_on_submit=False: ghi thiếu 1 ô thì các ô khác vẫn giữ nguyên nội dung đã nhập
+        with st.form("new_post", clear_on_submit=False, border=False):
             photo = st.file_uploader("2. Ảnh món đồ (nên có, tin có ảnh được chú ý hơn nhiều)", type=["jpg", "jpeg", "png", "webp"])
             subtype = st.radio("3. Loại tin", list(subs.keys()), format_func=lambda k: subs[k], horizontal=True)
             title = st.text_input("Tiêu đề *", placeholder="VD: Máy tính Casio fx-580VN X còn mới 90%"
-                                  if cat != "exchange" else "Món bạn đang có, VD: Sách Địa lí 11")
+                                  if cat != "exchange" else "Món bạn đang có, VD: Sách Địa lí 11", key="nf_title")
+            ferr("title")
             want_item = None
             if cat == "exchange":
-                want_item = st.text_input("Bạn muốn đổi lấy món gì? *", placeholder="VD: Sách Lịch sử 11")
+                want_item = st.text_input("Bạn muốn đổi lấy món gì? *", placeholder="VD: Sách Lịch sử 11", key="nf_want")
+                ferr("want")
             c1, c2, c3 = st.columns(3)
             item_type = c1.selectbox("Loại đồ", db.ITEM_TYPES)
             grade = c2.selectbox("Khối lớp", db.GRADES)
@@ -1208,31 +1371,38 @@ def page_new():
             if cat in ("buy_sell", "rent"):
                 c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
                 label = "Giá bán (đ) *" if cat == "buy_sell" else "Giá thuê (đ) *"
-                price_text = c1.text_input(label, placeholder="VD: 150000 hoặc 150k")
+                price_text = c1.text_input(label, placeholder="VD: 150000 hoặc 150k", key="nf_price")
                 if cat == "rent":
                     rent_unit = c2.selectbox("Tính theo", ["ngày", "tuần", "tháng"])
+                ferr("price")
                 negotiable = st.checkbox("Giá thỏa thuận (không ghi giá cụ thể)")
 
             location = st.text_input("Địa điểm" + (" mất / nhặt được *" if cat == "lost_found" else " bàn giao"),
-                                     placeholder="VD: Phòng 203 nhà A, thư viện, căng-tin...")
+                                     placeholder="VD: Phòng 203 nhà A, thư viện, căng-tin...", key="nf_loc")
+            ferr("loc")
             description = st.text_area("Mô tả", placeholder="Đặc điểm nhận dạng, tình trạng, giờ có thể gặp...")
 
             if st.form_submit_button("Đăng tin", type="primary", width="stretch"):
                 price = 0
                 if cat in ("buy_sell", "rent") and not negotiable:
                     price = parse_price(price_text)
-                err = None
+                bad = {}                              # thứ tự = thứ tự các ô trên màn hình
                 if not title.strip():
-                    err = "Vui lòng nhập tiêu đề."
-                elif cat == "exchange" and not (want_item or "").strip():
-                    err = "Vui lòng nhập món bạn muốn đổi lấy."
-                elif cat == "lost_found" and not location.strip():
-                    err = "Vui lòng nhập địa điểm mất / nhặt được."
-                elif cat in ("buy_sell", "rent") and not negotiable and not price:
-                    err = "Vui lòng nhập giá (VD: 150000 hoặc 150k), hoặc tick “Giá thỏa thuận”."
-                if err:
-                    st.error(err)
+                    bad["title"] = "Bạn chưa nhập tiêu đề."
+                if cat == "exchange" and not (want_item or "").strip():
+                    bad["want"] = "Bạn chưa nhập món muốn đổi lấy."
+                if cat in ("buy_sell", "rent") and not negotiable and not price:
+                    bad["price"] = ("Giá chưa đúng, hãy nhập số (VD: 150000 hoặc 150k)" if price_text.strip()
+                                    else "Bạn chưa nhập giá") + ", hoặc tick “Giá thỏa thuận”."
+                if cat == "lost_found" and not location.strip():
+                    bad["loc"] = "Bạn chưa nhập địa điểm mất / nhặt được."
+                if bad:
+                    ss.nf_errs = bad
+                    ss.scroll_to = (f"err{ss.get('nf_n', 0) + 1}", f".st-key-nf_{next(iter(bad))}")
+                    ss.nf_n = ss.get("nf_n", 0) + 1
+                    st.rerun()
                 else:
+                    ss.nf_errs = {}
                     img = compress_image(photo) if photo else None
                     pid = W.create_post(ss.user["id"], cat, subtype, title, description, item_type, grade,
                                         "" if cat == "lost_found" else condition, price, rent_unit, want_item,
@@ -1321,6 +1491,7 @@ if ss.user and ss.page != "inbox":   # trang Tin nhắn tự cập nhật chấm
     message_watch()
 PAGES.get(ss.page, page_home)()
 mobile_nav()
+scroller()
 flush_cookie()
 st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:13px;margin-top:56px" class="se-hand">'
             f'School Exchange · kết nối để chia sẻ, tái sử dụng để phát triển bền vững ✏️</div>', unsafe_allow_html=True)

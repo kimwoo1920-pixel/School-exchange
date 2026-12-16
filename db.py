@@ -141,6 +141,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id TEXT;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_lg BYTEA;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS views INTEGER DEFAULT 0;
+CREATE TABLE IF NOT EXISTS likes (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL, PRIMARY KEY (user_id, post_id));
 CREATE INDEX IF NOT EXISTS idx_posts_cat ON posts(category, status);
 CREATE INDEX IF NOT EXISTS idx_msg_recv ON messages(receiver_id, is_read);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id) WHERE student_id IS NOT NULL AND student_id <> '';
@@ -148,6 +153,7 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE posts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE favorites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE likes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE sessions ENABLE ROW LEVEL SECURITY
 """
 # ROW LEVEL SECURITY: chặn truy cập bảng qua API công khai của Supabase.
@@ -227,6 +233,12 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN avatar BLOB")     # ảnh đại diện nhỏ (thẻ tin, danh sách)
         if "avatar_lg" not in ucols:
             conn.execute("ALTER TABLE users ADD COLUMN avatar_lg BLOB")  # ảnh đại diện lớn (khi bấm "Xem ảnh đại diện")
+        if "views" not in [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]:
+            conn.execute("ALTER TABLE posts ADD COLUMN views INTEGER DEFAULT 0")   # lượt xem tin
+        conn.execute("""CREATE TABLE IF NOT EXISTS likes (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+            created_at TEXT NOT NULL, PRIMARY KEY (user_id, post_id))""")             # lượt tim (♥)
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sid ON users(student_id)"
                      " WHERE student_id IS NOT NULL AND student_id <> ''")
 
@@ -340,12 +352,13 @@ def create_post(user_id, category, subtype, title, description="", item_type="",
 # Cột dùng cho danh sách tin: lấy ảnh thu nhỏ (thumb), KHÔNG lấy ảnh gốc (image) cho nhẹ
 LIST_COLS = """p.id, p.user_id, p.category, p.subtype, p.title, p.description, p.item_type, p.grade,
     p.condition, p.price, p.rent_unit, p.want_item, p.location, p.status, p.featured, p.created_at,
-    p.thumb, (p.image IS NOT NULL) AS has_image"""
+    p.thumb, (p.image IS NOT NULL) AS has_image, COALESCE(p.views, 0) AS views"""
 
 
 def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=None,
-               max_price=None, status="open", user_id=None):
-    """Tìm kiếm có lọc. Tin nổi bật luôn lên đầu, sau đó là tin mới nhất."""
+               max_price=None, status="open", user_id=None, order="new"):
+    """Tìm kiếm có lọc. Tin nổi bật luôn lên đầu, sau đó là tin mới nhất.
+    order="views": tin nhiều lượt xem lên đầu (bảng tin cho khách)."""
     sql = f"""SELECT {LIST_COLS}, u.full_name, u.class_name, u.avatar FROM posts p
              JOIN users u ON u.id = p.user_id WHERE 1=1"""
     args = []
@@ -366,7 +379,8 @@ def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=No
     for word in keyword.split():
         sql += " AND (p.title LIKE ? OR p.description LIKE ? OR p.want_item LIKE ?)"
         args += [f"%{word}%"] * 3
-    sql += " ORDER BY p.featured DESC, p.id DESC"
+    sql += (" ORDER BY COALESCE(p.views, 0) DESC, p.id DESC" if order == "views"
+            else " ORDER BY p.featured DESC, p.id DESC")
     with get_conn() as conn:
         return [dict(r) for r in conn.execute(sql, args).fetchall()]
 
@@ -522,7 +536,40 @@ def unread_count(user_id):
                             (user_id,)).fetchone()["n"]
 
 
-# ---------------------------------------------------------------- lưu tin (♡)
+# ---------------------------------------------------------------- lượt xem & tim (♥)
+def add_view(post_id):
+    with get_conn() as conn:
+        conn.execute("UPDATE posts SET views = COALESCE(views, 0) + 1 WHERE id=?", (post_id,))
+
+
+def toggle_like(user_id, post_id):
+    """Bấm ♥ lần 1 = tim, lần 2 = bỏ tim. Trả về True nếu đang tim."""
+    with get_conn() as conn:
+        if conn.execute("SELECT 1 FROM likes WHERE user_id=? AND post_id=?", (user_id, post_id)).fetchone():
+            conn.execute("DELETE FROM likes WHERE user_id=? AND post_id=?", (user_id, post_id))
+            return False
+        conn.execute("INSERT INTO likes (user_id, post_id, created_at) VALUES (?,?,?)", (user_id, post_id, _now()))
+        return True
+
+
+def like_counts():
+    """{post_id: số lượt tim}."""
+    with get_conn() as conn:
+        rows = conn.execute("SELECT post_id, COUNT(*) AS n FROM likes GROUP BY post_id").fetchall()
+    return {r["post_id"]: r["n"] for r in rows}
+
+
+def my_likes(user_id):
+    with get_conn() as conn:
+        return {r["post_id"] for r in conn.execute("SELECT post_id FROM likes WHERE user_id=?", (user_id,)).fetchall()}
+
+
+def my_saves(user_id):
+    with get_conn() as conn:
+        return {r["post_id"] for r in conn.execute("SELECT post_id FROM favorites WHERE user_id=?", (user_id,)).fetchall()}
+
+
+# ---------------------------------------------------------------- lưu tin (🔖, như "Lưu" của Facebook)
 def toggle_favorite(user_id, post_id):
     """Bấm ♡ lần 1 = lưu, lần 2 = bỏ lưu. Trả về True nếu đang được lưu."""
     with get_conn() as conn:
