@@ -1095,7 +1095,7 @@ FEED_STEP = 12          # số tin hiện mỗi lần ở mục "Tất cả tin 
 def page_home():
     if not ss.user:                                   # khách: bảng tin, tin nhiều lượt xem lên đầu
         posts = Q.list_posts(order="views")
-        section("Bảng tin", "tin được xem nhiều nhất ở trên cùng")
+        section("Bảng tin", "tin được xem nhiều nhất")
         feed(posts)
         return
     first = esc(ss.user["full_name"].split()[-1])
