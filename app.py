@@ -168,9 +168,14 @@ def logo_b64():
         return base64.b64encode(f.read()).decode()
 
 
+LOGO_URL = "app/static/brand/logo_school_hdr.webp"      # logo mới (ảnh trường + chữ Schoolexchange)
+LOGO_BIG_URL = "app/static/brand/logo_school.webp"      # bản to, dùng ở khung chào
+
+
 def logo_html(size=40):
-    return (f'<div class="se-logo"><img src="data:image/svg+xml;base64,{logo_b64()}" width="{size}" height="{size}"/>'
-            f'<div class="se-logo-word" style="font-size:{size * 0.55:.0f}px">school<b>e</b><i>x</i><b>change</b></div></div>')
+    h = round(size * 1.75)                               # logo dạng huy hiệu nên cần cao hơn logo cũ
+    return (f'<div class="se-logo"><img src="{LOGO_URL}" height="{h}" style="height:{h}px;width:auto" '
+            f'alt="Schoolexchange"/></div>')
 
 
 # ====================================================================== CSS
@@ -201,7 +206,7 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 [data-testid="stTextInput"] input,[data-testid="stTextArea"] textarea{{background:#fff}}
 /* ---------- logo ---------- */
 .se-logo{{display:flex;align-items:center;gap:10px;height:100%}}
-.se-logo img{{border-radius:24%;box-shadow:0 2px 6px rgba(11,110,95,.25);display:block}}
+.se-logo img{{display:block;filter:drop-shadow(0 2px 4px rgba(22,24,29,.12))}}
 .se-logo-word{{font-family:{HEAD};font-weight:800;letter-spacing:-.025em;color:{INK};line-height:1}}
 .se-logo-word b{{color:{PRIMARY};font-weight:800}} .se-logo-word i{{color:{CORAL};font-style:normal}}
 /* ---------- header ---------- */
@@ -307,8 +312,8 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .se-stat{{background:rgba(255,255,255,.92);border-radius:14px;padding:10px 18px;box-shadow:{SH_SM};min-width:132px}}
 .se-stat b{{display:block;font-family:{HEAD};font-size:26px;font-weight:800;line-height:1.1}}
 .se-stat span{{font-size:12.5px;color:{MUTED}}}
-.se-hero-art{{position:absolute;right:60px;top:34px;width:215px;height:215px;transform:rotate(7deg);filter:drop-shadow(0 16px 28px rgba(11,110,95,.28))}}
-.se-hero-note{{position:absolute;right:250px;bottom:38px;font-family:"Pangolin",cursive;font-size:20px;transform:rotate(-4deg);color:{INK};text-align:center}}
+.se-hero-art{{position:absolute;right:50px;top:14px;width:270px;height:auto;transform:rotate(3deg);filter:drop-shadow(0 14px 24px rgba(11,110,95,.22))}}
+.se-hero-note{{position:absolute;right:50px;bottom:14px;width:270px;font-family:"Pangolin",cursive;font-size:18px;transform:rotate(-2deg);color:{INK};text-align:center;white-space:nowrap}}
 /* ---------- giấy nhớ chức năng ---------- */
 [class*="st-key-tile-"]{{border:1px solid rgba(22,24,29,.06);border-radius:16px;box-shadow:{SH_SM};padding:16px 16px 8px;gap:6px!important;height:100%;
   transition:transform .18s ease,box-shadow .18s ease}}
@@ -1106,8 +1111,8 @@ def page_home():
         return
     first = esc(ss.user["full_name"].split()[-1])
     st.markdown(f"""<div class="se-hero">
-<img class="se-hero-art" src="data:image/svg+xml;base64,{logo_b64()}"/>
-<div class="se-hero-note">đưa – nhận<br/>trong 1 giờ ra chơi!</div>
+<img class="se-hero-art" src="{LOGO_BIG_URL}" alt=""/>
+<div class="se-hero-note">đưa – nhận trong 1 giờ ra chơi!</div>
 <h1>Chào {first}! Hôm nay<br/><span class="ul">trao tay</span> món gì nào?</h1>
 <p>Đồ học tập cũ vẫn còn giá trị. Bán lại, đổi lấy món cần, cho thuê hoặc tặng khóa sau, ngay trong trường.</p>
 </div>""", unsafe_allow_html=True)
