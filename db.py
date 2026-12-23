@@ -142,6 +142,8 @@ ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_lg BYTEA;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS views INTEGER DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_locked INTEGER DEFAULT 0;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_at TEXT;
 CREATE TABLE IF NOT EXISTS likes (
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -233,6 +235,11 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN avatar BLOB")     # ảnh đại diện nhỏ (thẻ tin, danh sách)
         if "avatar_lg" not in ucols:
             conn.execute("ALTER TABLE users ADD COLUMN avatar_lg BLOB")  # ảnh đại diện lớn (khi bấm "Xem ảnh đại diện")
+        ucols = [r["name"] for r in conn.execute("PRAGMA table_info(users)")]
+        if "is_locked" not in ucols:
+            conn.execute("ALTER TABLE users ADD COLUMN is_locked INTEGER DEFAULT 0")   # tài khoản bị khóa
+        if "consent_at" not in ucols:
+            conn.execute("ALTER TABLE users ADD COLUMN consent_at TEXT")              # lúc đồng ý chính sách dữ liệu
         if "views" not in [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]:
             conn.execute("ALTER TABLE posts ADD COLUMN views INTEGER DEFAULT 0")   # lượt xem tin
         conn.execute("""CREATE TABLE IF NOT EXISTS likes (
@@ -259,7 +266,7 @@ def _check_password(password, stored):
     return secrets.compare_digest(_hash_password(password, salt), stored)
 
 
-def create_user(username, password, full_name, class_name="", phone="", student_id=""):
+def create_user(username, password, full_name, class_name="", phone="", student_id="", consent=False):
     """Trả về (True, id) nếu thành công, (False, lý do) nếu lỗi.
     Đăng nhập bằng mã số học sinh; nếu không truyền username thì username = mã số học sinh."""
     student_id = student_id.strip().upper()
@@ -274,10 +281,10 @@ def create_user(username, password, full_name, class_name="", phone="", student_
         if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
             return False, "Tài khoản này đã tồn tại."
         cur = conn.execute(
-            "INSERT INTO users (username, password_hash, full_name, class_name, phone, student_id, created_at)"
-            " VALUES (?,?,?,?,?,?,?) RETURNING id",
+            "INSERT INTO users (username, password_hash, full_name, class_name, phone, student_id, created_at, consent_at)"
+            " VALUES (?,?,?,?,?,?,?,?) RETURNING id",
             (username, _hash_password(password), full_name.strip(), class_name.strip(),
-             phone.strip(), student_id, _now()))
+             phone.strip(), student_id, _now(), _now() if consent else None))
         return True, cur.fetchone()["id"]
 
 
@@ -360,7 +367,7 @@ def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=No
     """Tìm kiếm có lọc. Tin nổi bật luôn lên đầu, sau đó là tin mới nhất.
     order="views": tin nhiều lượt xem lên đầu (bảng tin cho khách)."""
     sql = f"""SELECT {LIST_COLS}, u.full_name, u.class_name, u.avatar FROM posts p
-             JOIN users u ON u.id = p.user_id WHERE 1=1"""
+             JOIN users u ON u.id = p.user_id WHERE COALESCE(u.is_locked, 0)=0"""
     args = []
     if category:
         sql += " AND p.category=?"; args.append(category)
@@ -387,7 +394,8 @@ def list_posts(category=None, subtype=None, keyword="", item_type=None, grade=No
 
 def get_post(post_id):
     with get_conn() as conn:
-        row = conn.execute("""SELECT p.*, (p.image IS NOT NULL) AS has_image, u.full_name, u.class_name, u.phone, u.avatar FROM posts p
+        row = conn.execute("""SELECT p.*, (p.image IS NOT NULL) AS has_image, u.full_name, u.class_name, u.phone, u.avatar,
+                              COALESCE(u.is_locked, 0) AS owner_locked FROM posts p
                               JOIN users u ON u.id=p.user_id WHERE p.id=?""", (post_id,)).fetchone()
     return dict(row) if row else None
 
@@ -406,7 +414,8 @@ def set_thumb(post_id, thumb):
 
 def set_post_status(post_id, user_id, status):
     with get_conn() as conn:
-        conn.execute("UPDATE posts SET status=? WHERE id=? AND user_id=?", (status, post_id, user_id))
+        conn.execute("UPDATE posts SET status=? WHERE id=? AND user_id=? AND status<>'removed'",   # tin bị gỡ: chỉ quản trị viên mở lại
+                     (status, post_id, user_id))
 
 
 def delete_post(post_id, user_id):
@@ -536,6 +545,63 @@ def unread_count(user_id):
                             (user_id,)).fetchone()["n"]
 
 
+# ---------------------------------------------------------------- quản trị (trưởng nhóm)
+def admin_list_users(keyword=""):
+    """Danh sách tài khoản cho trang Quản trị (tìm theo tên, mã số học sinh, lớp)."""
+    sql = """SELECT u.id, u.full_name, u.student_id, u.class_name, u.phone, u.created_at, u.consent_at,
+                    COALESCE(u.is_admin, 0) AS is_admin, COALESCE(u.is_locked, 0) AS is_locked,
+                    (SELECT COUNT(*) FROM posts p WHERE p.user_id=u.id) AS n_posts
+             FROM users u WHERE 1=1"""
+    args = []
+    for word in keyword.split():
+        sql += " AND (u.full_name LIKE ? OR u.student_id LIKE ? OR u.class_name LIKE ?)"
+        args += [f"%{word}%"] * 3
+    sql += " ORDER BY u.id DESC"
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def set_locked(user_id, locked):
+    """Khóa / mở khóa tài khoản. Khóa thì đăng xuất ngay mọi nơi. Không khóa được quản trị viên."""
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET is_locked=? WHERE id=? AND COALESCE(is_admin, 0)=0",
+                     (1 if locked else 0, user_id))
+        if locked:
+            conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+
+
+def admin_remove_post(post_id, removed=True):
+    """Quản trị viên gỡ tin vi phạm (hoặc khôi phục). Tin bị gỡ bị ẩn khỏi web nhưng vẫn giữ lại
+    trong cơ sở dữ liệu, kèm tin nhắn liên quan, để làm căn cứ khi xử lý phản ánh."""
+    with get_conn() as conn:
+        conn.execute("UPDATE posts SET status=? WHERE id=?", ("removed" if removed else "open", post_id))
+
+
+def admin_list_posts(keyword=""):
+    """Tất cả tin (kể cả đã xong, đã gỡ) cho trang Quản trị, mới nhất ở trên."""
+    sql = """SELECT p.id, p.title, p.category, p.status, p.created_at, u.full_name, u.student_id, u.class_name
+             FROM posts p JOIN users u ON u.id=p.user_id WHERE 1=1"""
+    args = []
+    for word in keyword.split():
+        sql += " AND (p.title LIKE ? OR u.full_name LIKE ? OR u.student_id LIKE ?)"
+        args += [f"%{word}%"] * 3
+    sql += " ORDER BY p.id DESC LIMIT 200"
+    with get_conn() as conn:
+        return [dict(r) for r in conn.execute(sql, args).fetchall()]
+
+
+def set_consent(user_id):
+    """Ghi nhận tài khoản cũ đồng ý Chính sách dữ liệu."""
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET consent_at=? WHERE id=?", (_now(), user_id))
+
+
+def set_admin(student_id, admin=True):
+    """Cấp quyền quản trị cho một mã số học sinh (chạy 1 lần trong notebook hoặc bằng SQL)."""
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET is_admin=? WHERE student_id=?", (1 if admin else 0, student_id.strip().upper()))
+
+
 # ---------------------------------------------------------------- lượt xem & tim (♥)
 def add_view(post_id):
     with get_conn() as conn:
@@ -647,7 +713,7 @@ def user_from_session(token):
         return None
     with get_conn() as conn:
         row = conn.execute("""SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id
-                              WHERE s.token=?""", (token,)).fetchone()
+                              WHERE s.token=? AND COALESCE(u.is_locked, 0)=0""", (token,)).fetchone()
     return dict(row) if row else None
 
 

@@ -168,6 +168,43 @@ def logo_b64():
         return base64.b64encode(f.read()).decode()
 
 
+# Người tiếp nhận phản ánh / yêu cầu về dữ liệu — SỬA dòng này nếu muốn ghi thêm SĐT, email, fanpage của nhóm
+CONTACT = "trưởng nhóm SCHOOL EXCHANGE – Đinh Quốc Khánh (lớp 10 Địa)"
+
+POLICY_MD = f"""
+**1. Dữ liệu nền tảng thu thập**
+- Khi đăng ký: họ tên, mã số học sinh (MSHS), lớp, số điện thoại (không bắt buộc), mật khẩu.
+- Khi sử dụng: ảnh đại diện (nếu bạn tự tải lên), nội dung và ảnh tin đăng, tin nhắn, lượt tim, tin đã lưu.
+- Nền tảng **không** thu thập địa chỉ nhà, ngày sinh, số căn cước hay thông tin tài khoản ngân hàng.
+
+**2. Mục đích sử dụng**
+Chỉ để vận hành nền tảng: đăng nhập, hiển thị tin đăng, kết nối người có đồ với người cần đồ và xử lý phản ánh.
+Dữ liệu **không** được bán hay cung cấp cho bên thứ ba.
+
+**3. Ai nhìn thấy thông tin của bạn**
+- Mọi người: họ tên, lớp, ảnh đại diện và các tin bạn đăng.
+- Chỉ người đã đăng nhập: số điện thoại trong tin đăng của bạn.
+- Chỉ hai người trong cuộc trò chuyện: nội dung tin nhắn.
+- Nhóm quản trị chỉ xem dữ liệu liên quan khi cần xử lý phản ánh, vi phạm.
+
+**4. Bảo vệ dữ liệu**
+Mật khẩu được mã hóa một chiều (không ai xem được, kể cả nhóm quản trị). Dữ liệu lưu trên dịch vụ cơ sở dữ liệu Supabase
+(máy chủ tại Singapore). Thoát web là phải đăng nhập lại.
+
+**5. Học sinh chưa đủ 16 tuổi**
+Theo Luật Bảo vệ dữ liệu cá nhân 2025, việc xử lý dữ liệu của trẻ em cần sự đồng ý của chính học sinh và
+**cha mẹ hoặc người giám hộ**. Nếu bạn chưa đủ 16 tuổi, hãy cho cha mẹ biết và chỉ đăng ký khi cha mẹ đã đồng ý.
+Nhóm phối hợp với nhà trường, giáo viên chủ nhiệm để gửi thông báo này tới phụ huynh.
+
+**6. Quyền của bạn**
+Bạn có thể xem và sửa thông tin của mình trong **Hồ sơ → Chỉnh sửa hồ sơ** (trừ MSHS), rút lại sự đồng ý
+và đề nghị xóa tài khoản cùng dữ liệu bằng cách liên hệ {CONTACT}.
+
+**7. Vi phạm**
+Tài khoản đăng tin sai sự thật, lừa đảo, quấy rối hoặc khai mã số học sinh của người khác có thể bị gỡ tin
+và **khóa tài khoản**.
+"""
+
 LOGO_URL = "app/static/brand/logo_school_hdr.webp"      # logo mới (ảnh trường + chữ Schoolexchange)
 LOGO_BIG_URL = "app/static/brand/logo_school.webp"      # bản to, dùng ở khung chào
 
@@ -478,8 +515,8 @@ if ss.user is None and not ss.logged_out:
 
 # ---- Điều hướng: mỗi trang có 1 địa chỉ riêng (?p=...) → nút "quay lại" của trình duyệt / điện thoại
 #      sẽ về đúng trang vừa xem (kể cả trang kết quả tìm kiếm) thay vì thoát khỏi web.
-NEED_LOGIN = {"new", "inbox", "settings"}          # khách chưa đăng nhập vào các trang này → bắt đăng nhập
-PAGE_NAMES = {"home", "cat", "search", "detail", "profile", "settings", "new", "inbox", "login"}
+NEED_LOGIN = {"new", "inbox", "settings", "admin"}          # khách chưa đăng nhập vào các trang này → bắt đăng nhập
+PAGE_NAMES = {"home", "cat", "search", "detail", "profile", "settings", "new", "inbox", "login", "policy", "admin"}
 
 
 def _url_state():
@@ -940,9 +977,12 @@ def page_landing():
                 pw = st.text_input("Mật khẩu", type="password", autocomplete="current-password")
                 if st.form_submit_button("Đăng nhập", type="primary", width="stretch"):
                     user = db.login(u, pw)
-                    if user:
-                        sign_in(user)
-                    st.error("Sai mã số học sinh hoặc mật khẩu.")
+                    if user and user.get("is_locked"):
+                        st.error(f"Tài khoản này đã bị khóa do vi phạm quy định. Liên hệ {CONTACT} để được hỗ trợ.")
+                    else:
+                        if user:
+                            sign_in(user)
+                        st.error("Sai mã số học sinh hoặc mật khẩu.")
         with t2:
             st.markdown('<div class="se-auth-h">Tham gia cùng trường</div>'
                         '<div class="se-auth-sub">Mất chưa đến 1 phút. Mã số học sinh sẽ là tên đăng nhập của bạn.</div>',
@@ -957,6 +997,10 @@ def page_landing():
                 pw = c3.text_input("Mật khẩu *", type="password", placeholder="≥ 6 ký tự", autocomplete="new-password")
                 pw2 = c4.text_input("Nhập lại mật khẩu *", type="password", autocomplete="new-password")
                 agree = st.checkbox("Tôi cam kết đăng tin trung thực và giao dịch trong khuôn viên trường.")
+                with st.expander("📄 Đọc Chính sách dữ liệu"):
+                    st.markdown(POLICY_MD)
+                consent = st.checkbox("Tôi đã đọc và đồng ý với Chính sách dữ liệu. Nếu chưa đủ 16 tuổi, "
+                                      "tôi xác nhận cha mẹ / người giám hộ đã biết và đồng ý.")
                 if st.form_submit_button("Tạo tài khoản", type="primary", width="stretch"):
                     if not full_name.strip() or not class_name.strip():
                         st.error("Vui lòng nhập đầy đủ họ tên và lớp.")
@@ -964,8 +1008,10 @@ def page_landing():
                         st.error("Hai lần nhập mật khẩu không khớp.")
                     elif not agree:
                         st.error("Bạn cần đồng ý cam kết trước khi tạo tài khoản.")
+                    elif not consent:
+                        st.error("Bạn cần đọc và đồng ý với Chính sách dữ liệu trước khi tạo tài khoản.")
                     else:
-                        ok, res = W.create_user("", pw, full_name, class_name, phone, student_id)
+                        ok, res = W.create_user("", pw, full_name, class_name, phone, student_id, consent=True)
                         if ok:
                             sign_in(Q.get_user(res), True)
                         st.error(res)
@@ -1164,6 +1210,11 @@ def page_detail():
     if not p:
         st.warning("Tin không tồn tại hoặc đã bị xóa.")
         return
+    admin = is_admin()
+    if (p["status"] == "removed" or p.get("owner_locked")) and not admin:
+        st.warning("Tin này đã bị quản trị viên gỡ do vi phạm quy định đăng tin."
+                   if ss.user and ss.user["id"] == p["user_id"] else "Tin không tồn tại hoặc đã bị gỡ.")
+        return
     seen = ss.setdefault("seen", set())               # mỗi người xem chỉ tính 1 lượt / lần mở web
     if p["id"] not in seen and not (ss.user and ss.user["id"] == p["user_id"]):
         seen.add(p["id"])
@@ -1212,6 +1263,8 @@ def page_detail():
                     W.set_post_status(p["id"], ss.user["id"], "open"); st.rerun()
                 if c2.button("Xóa tin", icon=":material/delete:", width="stretch"):
                     W.delete_post(p["id"], ss.user["id"]); go("profile", profile_id=ss.user["id"])
+            elif p["status"] == "removed":
+                st.error("Tin này đã bị gỡ (chỉ quản trị viên nhìn thấy).")
             else:
                 with st.popover("Nhắn tin cho người đăng", icon=":material/chat_bubble:", type="primary", width="stretch"):
                     with st.form("msg_form", clear_on_submit=True, border=False):
@@ -1274,6 +1327,8 @@ def page_profile():
                 go("settings")
             if c2.button("Đăng xuất", icon=":material/logout:", width="stretch"):
                 sign_out()
+            if u.get("is_admin") and c2.button("Quản trị", icon=":material/shield_person:", width="stretch"):
+                go("admin")
 
     tabs = ["Đang đăng", "Đã xong"] + (["♥ Đã tim", "🔖 Đã lưu"] if me else [])
     t = st.tabs(tabs)
@@ -1291,6 +1346,80 @@ def page_profile():
 
 
 # ====================================================================== CHỈNH SỬA HỒ SƠ
+def is_admin():
+    return bool(ss.user and (Q.get_user(ss.user["id"]) or {}).get("is_admin"))
+
+
+# ====================================================================== CHÍNH SÁCH DỮ LIỆU
+def page_policy():
+    section("Chính sách dữ liệu", "SCHOOL EXCHANGE dùng thông tin của bạn như thế nào")
+    with st.container(border=True):
+        st.markdown(POLICY_MD)
+
+
+# ====================================================================== QUẢN TRỊ (trưởng nhóm)
+def admin_tool(fn, *args):
+    fn(*args)
+    refresh_cache()
+    st.rerun()
+
+
+def page_admin():
+    if not is_admin():
+        st.warning("Trang này chỉ dành cho quản trị viên.")
+        return
+    section("Quản trị", "khóa tài khoản vi phạm, gỡ tin không phù hợp")
+    t1, t2 = st.tabs(["Tài khoản", "Tin đăng"])
+    with t1:
+        kw = st.text_input("Tìm tài khoản", placeholder="🔍  Tên, mã số học sinh hoặc lớp...", key="adm_u_kw",
+                           label_visibility="collapsed")
+        users = db.admin_list_users(kw.strip())
+        locked = sum(1 for x in users if x["is_locked"])
+        st.caption(f"{len(users)} tài khoản · {locked} đang bị khóa")
+        for x in users[:200]:
+            with st.container(border=True):
+                a, b = st.columns([4, 1.3], vertical_alignment="center")
+                tag = (" · 🛡️ Quản trị viên" if x["is_admin"] else "") + (" · 🔒 **Đang bị khóa**" if x["is_locked"] else "")
+                consent = "đã đồng ý chính sách" if x.get("consent_at") else "chưa đồng ý chính sách"
+                a.markdown(f"**{esc(x['full_name'])}** · MSHS {esc(x['student_id'] or '—')} · Lớp {esc(x['class_name'] or '—')}{tag}  \n"
+                           f"<span style='color:{MUTED};font-size:13.5px'>SĐT {esc(x['phone'] or '—')} · {x['n_posts']} tin · "
+                           f"tạo {x['created_at'][:10]} · {consent}</span>", unsafe_allow_html=True)
+                if x["is_admin"]:
+                    continue
+                if x["is_locked"]:
+                    if b.button("Mở khóa", icon=":material/lock_open:", key=f"unl{x['id']}", width="stretch"):
+                        admin_tool(db.set_locked, x["id"], False)
+                elif b.button("Khóa", icon=":material/lock:", key=f"lck{x['id']}", width="stretch", type="primary"):
+                    ss.confirm_lock = x["id"]
+                if ss.get("confirm_lock") == x["id"]:
+                    st.warning(f"Khóa tài khoản **{esc(x['full_name'])}**? Người này sẽ bị đăng xuất ngay, "
+                               "không đăng nhập được và mọi tin đăng bị ẩn.")
+                    y, n = st.columns(2)
+                    if y.button("Xác nhận khóa", key=f"cf{x['id']}", type="primary", width="stretch"):
+                        ss.confirm_lock = None
+                        admin_tool(db.set_locked, x["id"], True)
+                    if n.button("Hủy", key=f"cn{x['id']}", width="stretch"):
+                        ss.confirm_lock = None
+                        st.rerun()
+    with t2:
+        kw2 = st.text_input("Tìm tin", placeholder="🔍  Tiêu đề, tên hoặc mã số học sinh người đăng...", key="adm_p_kw",
+                            label_visibility="collapsed")
+        status_vi = {"open": "đang đăng", "closed": "đã xong", "removed": "🚫 đã gỡ"}
+        for x in db.admin_list_posts(kw2.strip()):
+            with st.container(border=True):
+                a, b, c = st.columns([4, 1, 1.2], vertical_alignment="center")
+                a.markdown(f"**{esc(x['title'])}** · {CAT[x['category']]['vi']} · {status_vi.get(x['status'], x['status'])}  \n"
+                           f"<span style='color:{MUTED};font-size:13.5px'>{esc(x['full_name'])} · MSHS {esc(x['student_id'] or '—')}"
+                           f" · {x['created_at'][:10]}</span>", unsafe_allow_html=True)
+                if b.button("Xem", key=f"av{x['id']}", width="stretch"):
+                    go("detail", post_id=x["id"])
+                if x["status"] == "removed":
+                    if c.button("Khôi phục", icon=":material/restore:", key=f"ar{x['id']}", width="stretch"):
+                        admin_tool(db.admin_remove_post, x["id"], False)
+                elif c.button("Gỡ tin", icon=":material/block:", key=f"ad{x['id']}", width="stretch", type="primary"):
+                    admin_tool(db.admin_remove_post, x["id"], True)
+
+
 def page_settings():
     u = db.get_user(ss.user["id"])
     if st.button("← Hồ sơ của tôi", type="tertiary"):
@@ -1488,8 +1617,15 @@ def inbox_body():
 
 # ====================================================================== ĐIỀU HƯỚNG
 PAGES = {"home": page_home, "cat": page_category, "search": page_search, "detail": page_detail,
-         "profile": page_profile, "settings": page_settings, "new": page_new, "inbox": page_inbox}
+         "profile": page_profile, "settings": page_settings, "new": page_new, "inbox": page_inbox,
+         "policy": page_policy, "admin": page_admin}
 
+if ss.user:                         # tài khoản vừa bị quản trị viên khóa → đăng xuất ngay
+    _me = Q.get_user(ss.user["id"])
+    if not _me or _me.get("is_locked"):
+        ss.user, ss.token, ss.logged_out = None, None, True
+        ss.cookie_op = ("clear", None)
+        st.error(f"Tài khoản của bạn đã bị khóa do vi phạm quy định. Liên hệ {CONTACT} để được hỗ trợ.")
 apply_url()
 if ss.page == "login":              # chỉ hiện trang đăng nhập khi khách bấm thao tác cần tài khoản
     page_landing()
@@ -1500,6 +1636,14 @@ if ss.get("toast"):
     st.toast(ss.toast, icon="✅")
     ss.toast = None
 header()
+if ss.user and not (Q.get_user(ss.user["id"]) or {}).get("consent_at") and ss.page != "policy":
+    with st.container(border=True, key="consentbox"):   # tài khoản tạo trước khi có Chính sách dữ liệu
+        st.markdown("**📄 SCHOOL EXCHANGE vừa bổ sung Chính sách dữ liệu.** Vui lòng đọc và xác nhận đồng ý để tiếp tục sử dụng.")
+        with st.expander("Đọc Chính sách dữ liệu"):
+            st.markdown(POLICY_MD)
+        if st.button("Tôi đã đọc và đồng ý (nếu chưa đủ 16 tuổi: cha mẹ / người giám hộ đã biết và đồng ý)",
+                     type="primary", key="consent_ok"):
+            db.set_consent(ss.user["id"]); Q.get_user.clear(); st.rerun()
 if ss.user and ss.page != "inbox":   # trang Tin nhắn tự cập nhật chấm đỏ (trong inbox_body)
     message_watch()
 PAGES.get(ss.page, page_home)()
@@ -1508,3 +1652,6 @@ scroller()
 flush_cookie()
 st.markdown(f'<div style="text-align:center;color:{MUTED};font-size:13px;margin-top:56px" class="se-hand">'
             f'School Exchange · kết nối để chia sẻ, tái sử dụng để phát triển bền vững ✏️</div>', unsafe_allow_html=True)
+_, fcol, _ = st.columns([1, 1, 1])
+if fcol.button("Chính sách dữ liệu", type="tertiary", width="stretch", key="foot_policy"):
+    go("policy")
