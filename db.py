@@ -144,6 +144,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_lg BYTEA;
 ALTER TABLE posts ADD COLUMN IF NOT EXISTS views INTEGER DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_locked INTEGER DEFAULT 0;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_at TEXT;
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS updated_at TEXT;
 CREATE TABLE IF NOT EXISTS likes (
     user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -240,8 +241,11 @@ def init_db():
             conn.execute("ALTER TABLE users ADD COLUMN is_locked INTEGER DEFAULT 0")   # tài khoản bị khóa
         if "consent_at" not in ucols:
             conn.execute("ALTER TABLE users ADD COLUMN consent_at TEXT")              # lúc đồng ý chính sách dữ liệu
-        if "views" not in [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]:
+        pcols = [r["name"] for r in conn.execute("PRAGMA table_info(posts)")]
+        if "views" not in pcols:
             conn.execute("ALTER TABLE posts ADD COLUMN views INTEGER DEFAULT 0")   # lượt xem tin
+        if "updated_at" not in pcols:
+            conn.execute("ALTER TABLE posts ADD COLUMN updated_at TEXT")           # lần sửa tin gần nhất
         conn.execute("""CREATE TABLE IF NOT EXISTS likes (
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
@@ -354,6 +358,21 @@ def create_post(user_id, category, subtype, title, description="", item_type="",
             (user_id, category, subtype, title.strip(), description.strip(), item_type, grade,
              condition, int(price or 0), rent_unit, want_item, location.strip(), image, thumb, _now()))
         return cur.fetchone()["id"]
+
+
+def update_post(post_id, user_id, subtype, title, description="", item_type="", grade="", condition="",
+                price=0, rent_unit=None, want_item=None, location="", image=None, thumb=None):
+    """Người đăng sửa tin của mình (không sửa được tin đã bị quản trị viên gỡ).
+    image=None: giữ nguyên ảnh cũ."""
+    with get_conn() as conn:
+        conn.execute(
+            """UPDATE posts SET subtype=?, title=?, description=?, item_type=?, grade=?, condition=?, price=?,
+               rent_unit=?, want_item=?, location=?, updated_at=? WHERE id=? AND user_id=? AND status<>'removed'""",
+            (subtype, title.strip(), description.strip(), item_type, grade, condition, int(price or 0),
+             rent_unit, want_item, location.strip(), _now(), post_id, user_id))
+        if image is not None:
+            conn.execute("UPDATE posts SET image=?, thumb=? WHERE id=? AND user_id=? AND status<>'removed'",
+                         (image, thumb, post_id, user_id))
 
 
 # Cột dùng cho danh sách tin: lấy ảnh thu nhỏ (thumb), KHÔNG lấy ảnh gốc (image) cho nhẹ
