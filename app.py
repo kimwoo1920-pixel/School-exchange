@@ -1272,12 +1272,10 @@ def page_detail():
         Q.get_post.clear(); Q.list_posts.clear()
         p = Q.get_post(ss.post_id)
     v = CAT[p["category"]]
-    with st.container(key="detailnav"):                 # quay lại trang trước / về trang chủ / về mục
-        b1, b2, b3, _ = st.columns([1, 1, 1.3, 3], gap="small")
+    with st.container(key="detailnav"):                 # quay lại trang trước / về mục
+        b1, b3, _ = st.columns([1, 1.3, 4], gap="small")
         if b1.button("← Quay lại", type="tertiary", key="dn_back"):
             go_back()
-        if b2.button("Trang chủ", icon=":material/home:", type="tertiary", key="dn_home"):
-            go("home", cat=None)
         if b3.button(f"Mục {v['vi']}", icon=":material/grid_view:", type="tertiary", key="dn_cat"):
             go("cat", cat=p["category"])
 
