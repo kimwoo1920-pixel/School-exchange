@@ -312,6 +312,9 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .st-key-hdr{{position:relative}}
 .st-key-hdr-avm{{display:none}}
 .st-key-scroller{{display:none}}
+.st-key-detailnav [data-testid="stHorizontalBlock"]{{flex-wrap:nowrap!important;gap:4px!important}}
+.st-key-detailnav [data-testid="stColumn"]{{width:auto!important;flex:0 0 auto!important;min-width:0!important}}
+.st-key-detailnav .stButton button{{white-space:nowrap;padding:4px 10px!important}}
 .se-img{{position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;overflow:hidden}}
 .se-img.ph{{background-image:radial-gradient(rgba(22,24,29,.10) 1.1px,transparent 1.3px);background-size:14px 14px}}
 .se-img img{{width:100%;height:100%;object-fit:cover}}
@@ -580,7 +583,38 @@ def apply_url():
     ss.page = page
 
 
+def _snap():
+    return {"page": ss.page, "cat": ss.cat, "post_id": ss.post_id, "profile_id": ss.profile_id,
+            "q": ss.get("q", ""), "cat_q": ss.get("cat_q", "")}
+
+
+def go_back():
+    """Nút "← Quay lại" trong web: về trang vừa xem trước đó (không phụ thuộc nút quay lại của trình duyệt)."""
+    hist, cur = ss.get("hist") or [], _snap()
+    while hist and (hist[-1] == cur or hist[-1]["page"] == "login"):
+        hist.pop()
+    target = hist.pop() if hist else {"page": "home", "cat": None}
+    ss.hist = hist
+    t = target["page"]                                 # dựng lại địa chỉ trang đích; apply_url() sẽ mở đúng trang
+    d = {} if t == "home" else {"p": t}
+    if t == "cat" and target.get("cat"):
+        d["c"] = target["cat"]
+    if t in ("detail", "edit") and target.get("post_id"):
+        d["id"] = str(target["post_id"])
+    if t == "profile" and target.get("profile_id"):
+        d["u"] = str(target["profile_id"])
+    q = target.get("q") if t == "search" else target.get("cat_q") if t == "cat" else ""
+    if q:
+        d["q"] = q
+    st.query_params.from_dict(d)
+    st.rerun()
+
+
 def go(page, **kw):
+    if ss.page not in ("login",):                       # ghi lại trang đang xem để nút "← Quay lại" dùng
+        hist, cur = ss.get("hist") or [], _snap()
+        if not hist or hist[-1] != cur:
+            ss.hist = (hist + [cur])[-30:]
     if page in NEED_LOGIN and not ss.user:              # khách bấm Đăng tin / Tin nhắn → đăng nhập trước
         ss.next = (page, kw)
         page, kw = "login", {}
@@ -1238,8 +1272,14 @@ def page_detail():
         Q.get_post.clear(); Q.list_posts.clear()
         p = Q.get_post(ss.post_id)
     v = CAT[p["category"]]
-    if st.button(f"← {v['vi']}", type="tertiary"):
-        go("cat", cat=p["category"])
+    with st.container(key="detailnav"):                 # quay lại trang trước / về trang chủ / về mục
+        b1, b2, b3, _ = st.columns([1, 1, 1.3, 3], gap="small")
+        if b1.button("← Quay lại", type="tertiary", key="dn_back"):
+            go_back()
+        if b2.button("Trang chủ", icon=":material/home:", type="tertiary", key="dn_home"):
+            go("home", cat=None)
+        if b3.button(f"Mục {v['vi']}", icon=":material/grid_view:", type="tertiary", key="dn_cat"):
+            go("cat", cat=p["category"])
 
     left, right = st.columns([1.45, 1], gap="large")
     with left:
