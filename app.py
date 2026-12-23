@@ -262,6 +262,14 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
 .st-key-logohome [data-testid="stElementContainer"]:has(.stButton){{position:absolute!important;inset:0;z-index:2;width:100%!important;height:100%!important;margin:0!important}}
 .st-key-logohome .stButton,.st-key-logohome .stButton > div,.st-key-logohome .stButton button{{width:100%!important;height:100%!important}}
 .st-key-logohome .stButton button{{min-height:0;opacity:0;cursor:pointer;padding:0}}
+/* máy tính màn nhỏ (laptop ~1024px): thu gọn nút trên thanh trên cùng để chữ không bị cắt */
+@media (min-width:641px) and (max-width:1180px){{
+  .st-key-hdr-actions [data-testid="stIconMaterial"],.st-key-hdr-actions .stButton button span:has(> [data-testid="stIconMaterial"]){{display:none!important}}
+  .st-key-hdr-actions .stButton button > div,.st-key-hdr-actions .stButton button > div > span{{gap:6px!important;justify-content:center!important}}
+  .st-key-hdr-actions .stButton button{{padding-left:6px!important;padding-right:6px!important}}
+  .st-key-hdr-actions .stButton button p{{font-size:14px!important}}
+  .st-key-hdr-actions [data-testid="stHorizontalBlock"]{{gap:8px!important}}
+}}
 /* ---------- ô lọc danh mục + tìm kiếm (kiểu Vinted) ---------- */
 .st-key-hdrsearch{{background:{PAPER};border:1.5px solid {LINE2};border-radius:999px;padding:0 6px 0 4px;transition:border-color .15s,box-shadow .15s}}
 .st-key-hdrsearch:focus-within{{border-color:{PRIMARY};box-shadow:0 0 0 3px rgba(11,110,95,.12)}}
@@ -1050,7 +1058,7 @@ def on_pick_cat():
 
 def header():
     with st.container(key="hdr"):
-        c1, c2, c3 = st.columns([2.2, 3.6, 4.4] if ss.user else [2.3, 4.4, 3.5], vertical_alignment="center")
+        c1, c2, c3 = st.columns([1.05, 4.75, 4.2] if ss.user else [1.05, 6.0, 2.95], vertical_alignment="center", gap="medium")
         me_u = (Q.get_user(ss.user["id"]) or ss.user) if ss.user else None
         # ảnh đại diện trên nút (máy tính + điện thoại) — gắn chung vào khối logo để không sinh thêm khoảng trống
         av_css = (avatar_css('[class*="st-key-hdr-me-"]', me_u, 26) + avatar_css(".st-key-hdr-avm", me_u, 40)) if me_u else ""
@@ -1080,7 +1088,7 @@ def header():
                              key=f"hdr-me-{'on' if cur == 'me' else 'off'}"):
                     go("profile", profile_id=ss.user["id"])
             else:                                         # khách: không có mục Tin nhắn
-                _, a2, a3 = st.columns([0.6, 1.3, 1.15], gap="small")
+                a2, a3 = st.columns([1.3, 1.15], gap="small")
                 if a2.button("Đăng nhập", icon=":material/login:", width="stretch",
                              key=f"hdr-me-{'on' if cur == 'me' else 'off'}"):
                     go("login")
