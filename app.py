@@ -1434,7 +1434,8 @@ def page_admin():
                            label_visibility="collapsed")
         users = db.admin_list_users(kw.strip())
         locked = sum(1 for x in users if x["is_locked"])
-        st.caption(f"{len(users)} tài khoản · {locked} đang bị khóa")
+        n_posts = sum(x["n_posts"] for x in users)      # tổng số tin của các tài khoản đang hiện
+        st.caption(f"{len(users)} tài khoản · {locked} đang bị khóa · {n_posts} tin đã đăng")
         for x in users[:200]:
             with st.container(border=True):
                 a, b = st.columns([4, 1.3], vertical_alignment="center")
