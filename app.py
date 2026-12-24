@@ -454,6 +454,8 @@ h1,h2,h3,.se-display{{font-family:{HEAD}!important;letter-spacing:-.015em;color:
   .se-land h1{{font-size:2.2rem}} .se-collage{{display:none}} .se-mobile-only{{display:block}} .se-desktop-only{{display:none}}
   .st-key-authbox [data-testid="stElementContainer"]:has(.se-mobile-only){{display:block}}
   .st-key-landwrap [data-testid="stHorizontalBlock"]{{flex-direction:column-reverse!important;gap:8px!important}}
+  /* các hàng ô nhập bên trong khung đăng ký giữ đúng thứ tự (Mật khẩu trước, Nhập lại mật khẩu sau) */
+  .st-key-landwrap [data-testid="stHorizontalBlock"] [data-testid="stHorizontalBlock"]{{flex-direction:column!important}}
   .st-key-landwrap [data-testid="stElementContainer"]:has(.se-desktop-only){{display:none!important}}
   .se-land h1{{margin-top:6px!important}}
   .st-key-landwrap [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{{width:100%!important;min-width:100%!important;flex:1 1 100%!important}}
