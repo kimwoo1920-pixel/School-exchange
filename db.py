@@ -569,7 +569,8 @@ def admin_list_users(keyword=""):
     """Danh sách tài khoản cho trang Quản trị (tìm theo tên, mã số học sinh, lớp)."""
     sql = """SELECT u.id, u.full_name, u.student_id, u.class_name, u.phone, u.created_at, u.consent_at,
                     COALESCE(u.is_admin, 0) AS is_admin, COALESCE(u.is_locked, 0) AS is_locked,
-                    (SELECT COUNT(*) FROM posts p WHERE p.user_id=u.id) AS n_posts
+                    (SELECT COUNT(*) FROM posts p WHERE p.user_id=u.id) AS n_posts,
+                    (SELECT COUNT(*) FROM posts p WHERE p.user_id=u.id AND p.status='closed') AS n_done
              FROM users u WHERE 1=1"""
     args = []
     for word in keyword.split():

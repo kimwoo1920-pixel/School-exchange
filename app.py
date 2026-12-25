@@ -1435,7 +1435,9 @@ def page_admin():
         users = db.admin_list_users(kw.strip())
         locked = sum(1 for x in users if x["is_locked"])
         n_posts = sum(x["n_posts"] for x in users)      # tổng số tin của các tài khoản đang hiện
-        st.caption(f"{len(users)} tài khoản · {locked} đang bị khóa · {n_posts} tin đã đăng")
+        n_done = sum(x.get("n_done") or 0 for x in users)   # tin người đăng đã đánh dấu "Đã giao dịch"
+        st.caption(f"{len(users)} tài khoản · {locked} đang bị khóa · {n_posts} tin đã đăng · "
+                   f"{n_done} giao dịch thành công")
         for x in users[:200]:
             with st.container(border=True):
                 a, b = st.columns([4, 1.3], vertical_alignment="center")
